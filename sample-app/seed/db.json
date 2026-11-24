@@ -1,0 +1,138 @@
+{
+  "clients": [
+    {
+      "id": "C-1001",
+      "name": "Jordan Lee",
+      "email": "jordan.lee@example.com",
+      "accountNumber": "WS-400101",
+      "accountType": "INDIVIDUAL",
+      "effectiveAddress": {
+        "line1": "41 Nassau Street",
+        "city": "Princeton",
+        "state": "NJ",
+        "postalCode": "08542"
+      },
+      "openedAt": "2024-03-12T15:00:00.000Z"
+    },
+    {
+      "id": "C-1002",
+      "name": "Maria Gonzalez",
+      "email": "maria.gonzalez@example.com",
+      "accountNumber": "WS-400102",
+      "accountType": "ROTH_IRA",
+      "effectiveAddress": {
+        "line1": "2200 Ross Avenue",
+        "city": "Dallas",
+        "state": "TX",
+        "postalCode": "75201"
+      },
+      "openedAt": "2023-09-04T14:30:00.000Z"
+    },
+    {
+      "id": "C-1003",
+      "name": "Daniel Kim",
+      "email": "daniel.kim@example.com",
+      "accountNumber": "WS-400103",
+      "accountType": "TRADITIONAL_IRA",
+      "effectiveAddress": {
+        "line1": "500 Pine Street",
+        "city": "Seattle",
+        "state": "WA",
+        "postalCode": "98101"
+      },
+      "openedAt": "2025-01-21T17:15:00.000Z"
+    },
+    {
+      "id": "C-1004",
+      "name": "Aisha Patel",
+      "email": "aisha.patel@example.com",
+      "accountNumber": "WS-400104",
+      "accountType": "INDIVIDUAL",
+      "effectiveAddress": {
+        "line1": "1 Market Street",
+        "city": "San Francisco",
+        "state": "CA",
+        "postalCode": "94105"
+      },
+      "openedAt": "2025-06-02T16:45:00.000Z"
+    }
+  ],
+  "addressChanges": [
+    {
+      "id": "AC-1",
+      "clientId": "C-1002",
+      "previousAddress": {
+        "line1": "1500 Main Street",
+        "city": "Dallas",
+        "state": "TX",
+        "postalCode": "75202"
+      },
+      "proposedAddress": {
+        "line1": "2200 Ross Avenue",
+        "city": "Dallas",
+        "state": "TX",
+        "postalCode": "75201"
+      },
+      "changesState": false,
+      "flaggedDocuments": [],
+      "status": "EFFECTIVE",
+      "requestedBy": "Alex Morgan",
+      "requestedAt": "2026-08-14T13:20:00.000Z",
+      "history": [
+        {
+          "at": "2026-08-14T13:20:00.000Z",
+          "actor": "Alex Morgan",
+          "role": "ADVISOR",
+          "action": "Address change requested",
+          "detail": "1500 Main Street, Dallas, TX 75202 → 2200 Ross Avenue, Dallas, TX 75201"
+        },
+        {
+          "at": "2026-08-14T13:20:00.000Z",
+          "actor": "System",
+          "role": "SYSTEM",
+          "action": "Address effective",
+          "detail": "Same-state change. The new address is effective immediately."
+        }
+      ]
+    }
+  ],
+  "applications": [
+    {
+      "id": "APP-1",
+      "applicant": {
+        "firstName": "Ethan",
+        "lastName": "Brooks",
+        "dateOfBirth": "1988-04-17",
+        "email": "ethan.brooks@example.com",
+        "phone": "(212) 555-0148",
+        "address": {
+          "line1": "350 West 42nd Street",
+          "city": "New York",
+          "state": "NY",
+          "postalCode": "10036"
+        }
+      },
+      "accountType": "INDIVIDUAL",
+      "investmentObjective": "GROWTH",
+      "riskTolerance": "MODERATE",
+      "status": "SUBMITTED",
+      "submittedBy": "Alex Morgan",
+      "submittedAt": "2026-11-20T15:05:00.000Z",
+      "history": [
+        {
+          "at": "2026-11-20T15:05:00.000Z",
+          "actor": "Alex Morgan",
+          "role": "ADVISOR",
+          "action": "Application submitted",
+          "detail": "Individual brokerage for Ethan Brooks."
+        }
+      ]
+    }
+  ],
+  "counters": {
+    "client": 1004,
+    "addressChange": 1,
+    "application": 1,
+    "account": 400104
+  }
+}

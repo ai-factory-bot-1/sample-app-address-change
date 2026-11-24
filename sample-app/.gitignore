@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+# Runtime data (recreated from seed/ on first start, or with npm run reset)
+data/
+.DS_Store
+*.log
