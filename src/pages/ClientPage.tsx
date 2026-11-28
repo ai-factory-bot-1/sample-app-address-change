@@ -201,7 +201,7 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs Supervising Principal and Tax Operations approval.'
     : changesState(current, address)
       ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
@@ -255,16 +255,25 @@ function approverLabel(change: AddressChange): string {
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
+  const next = approverRole(change);
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
+    const stepCaption = (index: number, role: string) =>
+      approvals[index]?.actor ??
+      (next === role ? (canApprove ? 'Needs you' : 'Waiting for approval') : undefined);
     steps.push({
       label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      caption: stepCaption(0, 'SUPERVISING_PRINCIPAL'),
+      state: next === 'SUPERVISING_PRINCIPAL' ? 'current' : 'done',
+    });
+    steps.push({
+      label: 'Tax Operations approval',
+      caption: stepCaption(1, 'TAX_OPERATIONS'),
+      state: next === 'TAX_OPERATIONS' ? 'current' : next ? 'upcoming' : 'done',
     });
   }
   steps.push({
