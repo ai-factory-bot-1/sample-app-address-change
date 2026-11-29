@@ -4,6 +4,7 @@ type Status = AddressChangeStatus | AccountApplicationStatus;
 
 // Orange (flag) means a person has to act. Green (ok) means done.
 const BADGES: Record<Status, { label: string; tone: 'flag' | 'ok' }> = {
+  PENDING_TAX_OPERATIONS_APPROVAL: { label: 'Awaiting Tax Operations', tone: 'flag' },
   PENDING_PRINCIPAL_APPROVAL: { label: 'Awaiting approval', tone: 'flag' },
   EFFECTIVE: { label: 'Effective', tone: 'ok' },
   SUBMITTED: { label: 'Awaiting approval', tone: 'flag' },

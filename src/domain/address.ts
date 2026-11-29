@@ -38,6 +38,7 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_OPERATIONS_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
@@ -171,6 +172,34 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
+  if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
+    return {
+      client,
+      change: {
+        ...change,
+        status: 'PENDING_TAX_OPERATIONS_APPROVAL',
+        history: [
+          ...change.history,
+          {
+            at: now,
+            actor: actor.name,
+            role: actor.role,
+            action: 'Approved',
+            detail: 'Supervising Principal approved the change. Tax Operations approval required.',
+          },
+        ],
+      },
+    };
+  }
+  const first = change.history.find(
+    (e) => e.action === 'Approved' && e.role === 'SUPERVISING_PRINCIPAL',
+  );
+  if (first && first.actor === actor.name) {
+    throw new DomainError(
+      'FORBIDDEN',
+      'The same person cannot give both the Supervising Principal and Tax Operations approvals.',
+    );
+  }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
     change: {
@@ -183,7 +212,7 @@ export function approveAddressChange(
           actor: actor.name,
           role: actor.role,
           action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
+          detail: 'Tax Operations approved the change.',
         },
         {
           at: now,

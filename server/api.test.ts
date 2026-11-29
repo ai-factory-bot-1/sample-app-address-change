@@ -38,7 +38,12 @@ describe('address-change API', () => {
       actor: principal,
     });
     expect(approved.status).toBe(200);
-    expect((approved.body as ClientView).client.effectiveAddress).toEqual(newYork);
+    expect((approved.body as ClientView).client.effectiveAddress).not.toEqual(newYork);
+    const final = await handle('POST', '/api/address-changes/AC-2/approve', {
+      actor: { name: 'Taylor Brooks', role: 'TAX_OPERATIONS' },
+    });
+    expect(final.status).toBe(200);
+    expect((final.body as ClientView).client.effectiveAddress).toEqual(newYork);
   });
 
   it('returns field errors for an invalid address and saves nothing', async () => {
