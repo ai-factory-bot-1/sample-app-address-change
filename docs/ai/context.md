@@ -85,7 +85,7 @@ One Vite process serves both the React single-page UI and the HTTP API under /ap
 
 ## Frontend
 
-React 19 single-page app with a custom path router (no router library). Routes: / and /clients (ClientsPage), /clients/:id (ClientPage), /applications (ApplicationsPage), /applications/new (NewApplicationPage), /applications/:id (ApplicationPage), anything else (NotFoundPage). App wraps pages in ActorProvider, ToastProvider and Shell. Forms use controlled inputs, show server field errors beside fields and focus the first error. Lists have a client-side search and an 'All / waiting' filter, with loading, empty and error states. A Cmd/Ctrl+K search palette jumps to pages, clients and applications. Styling is plain CSS (tokens.css, app.css) with IBM Plex fonts. The tab title is set per section.
+React 19 single-page application with a custom path router (no router library). Routes: / and /clients (ClientsPage), /clients/:id (ClientPage), /applications (ApplicationsPage), /applications/new (NewApplicationPage), /applications/:id (ApplicationPage), anything else (NotFoundPage). App wraps pages in ActorProvider, ToastProvider and Shell. Forms use controlled inputs, show server field errors beside fields and focus the first error. Lists have a client-side search and an 'All / waiting' filter, with loading, empty and error states. A Cmd/Ctrl+K search palette jumps to pages, clients and applications. Styling is plain CSS (tokens.css, app.css) with IBM Plex fonts. The tab title is set per section.
 
 ## Run
 
