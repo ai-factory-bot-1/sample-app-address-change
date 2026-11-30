@@ -126,7 +126,7 @@ behaviors:
     criteria:
       - given: An applicant whose 18th birthday is after today
         when: The application is submitted
-        then: The response is 400 and 'applicant.dateOfBirth' says 'The applicant must be at least 18 years old'
+        then: The response is 400 and 'applicant.dateOfBirth' says 'The applicant must be at least the age of 18 years old'
       - given: An applicant who turns 18 today
         when: Age is calculated
         then: The age is 18 and the date of birth is accepted
