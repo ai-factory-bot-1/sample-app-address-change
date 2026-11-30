@@ -1,15 +1,17 @@
-
+---
 id: CAP-ACCOUNT
 title: Account opening
-description: An advisor submits a new-account application. The system validates it, including a minimum applicant age of 18. Operations reviews and approves it, which opens the account and creates the client. Users can list, filter and open applications.
+description: An advisor submits a new-account application. The server checks its fields and that the applicant is at least 18. Operations reviews and approves it, which opens the account and adds the applicant as a client. Users can list, filter and open applications.
 sources:
   - server/api.ts
   - src/api/client.ts
   - src/api/contract.ts
+  - src/api/useResource.ts
   - src/components/AddressFields.tsx
   - src/components/Avatar.tsx
   - src/components/Field.tsx
   - src/components/History.tsx
+  - src/components/Icon.tsx
   - src/components/ListToolbar.tsx
   - src/components/Notice.tsx
   - src/components/PageState.tsx
@@ -24,66 +26,23 @@ sources:
   - src/domain/roles.ts
   - src/domain/types.ts
   - src/domain/validation.ts
+  - src/format.ts
   - src/pages/ApplicationPage.tsx
   - src/pages/ApplicationsPage.tsx
   - src/pages/NewApplicationPage.tsx
 behaviors:
   - id: CAP-ACCOUNT-B01
-    description: An advisor submits a new-account application. The system saves it as SUBMITTED with the next APP-n ID, confirms with a toast, and opens the application's page.
+    description: The system checks every application field and returns one message per invalid field, keyed by a dotted path such as applicant.address.postalCode.
     criteria:
-      - given: I am acting as Advisor and I have filled in every field of the form on /applications/new correctly
-        when: I click "Submit application"
-        then: The application is saved with status SUBMITTED (shown as "Awaiting approval"). The browser goes to /applications/APP-2 for the first new application after the seed, and the applicant's name is the page heading.
-      - given: An application was just submitted
-        when: I look at its history
-        then: It has one entry, "Application submitted", with the account type label and the applicant's name, and the submitting advisor's name and role.
-      - given: A submit is in progress
-        when: I look at the submit button
-        then: The button is disabled and marked busy.
-    evidence:
-      code:
-        - path: src/pages/NewApplicationPage.tsx
-          symbols:
-            - NewApplicationPage
-            - EMPTY_APPLICANT
-        - path: src/domain/accountOpening.ts
-          symbols:
-            - submitApplication
-            - ACCOUNT_TYPE_LABELS
-        - path: server/api.ts
-          symbols:
-            - createApi
-        - path: src/api/client.ts
-          symbols:
-            - api
-            - request
-        - path: src/components/Toast.tsx
-          symbols:
-            - ToastProvider
-            - useToast
-      tests:
-        - path: src/App.test.tsx
-          name: lets an advisor submit a new application
-        - path: server/api.test.ts
-          name: submits an application and opens the account on Operations approval
-        - path: src/domain/accountOpening.test.ts
-          name: submits for Operations review
-    provenance: inferred
-  - id: CAP-ACCOUNT-B02
-    description: The system validates the application and returns one message per invalid field. The form shows each message next to its field and moves focus to the first field with an error. Nothing is saved when any field is invalid.
-    criteria:
-      - given: An application has an invalid email, an empty ZIP code and no account type
-        when: It is submitted
-        then: The response is 400 VALIDATION with field errors for applicant.email, applicant.address.postalCode and accountType, in that order, and nothing is stored.
-      - given: The form is submitted with errors
-        when: The response arrives
-        then: Each message appears under its field, the fields are marked invalid, a general error notice is shown, and focus moves to the first invalid field.
-      - given: Account type, investment objective or risk tolerance is left on "Choose…"
-        when: I submit
-        then: The server reports "Choose an account type", "Choose an investment objective" or "Choose a risk tolerance" for the empty select.
-      - given: A required first or last name is empty, or the date of birth is not a valid date
-        when: I submit
-        then: The messages are "Enter the first name", "Enter the last name" and "Enter the date of birth".
+      - given: An application with a bad email, an empty ZIP code and no account type
+        when: It is validated
+        then: The system rejects it with a VALIDATION error. The field errors are applicant.email, applicant.address.postalCode and accountType, in that order.
+      - given: A complete, valid application
+        when: It is validated
+        then: The system accepts it and returns the parsed application.
+      - given: An application where first name, last name, date of birth, email, phone or address is missing or invalid, or account type, investment objective or risk tolerance is not chosen
+        when: It is validated
+        then: Each problem field gets a message such as 'Enter the first name', 'Enter the date of birth', 'Choose an account type', 'Choose an investment objective' or 'Choose a risk tolerance'. Only the first issue per field is kept.
     evidence:
       code:
         - path: src/domain/accountOpening.ts
@@ -91,7 +50,7 @@ behaviors:
             - applicationSchema
             - validateApplication
             - emailSchema
-            - phoneSchema
+            - ACCOUNT_TYPE_LABELS
             - OBJECTIVE_LABELS
             - RISK_LABELS
         - path: src/domain/validation.ts
@@ -101,39 +60,24 @@ behaviors:
           symbols:
             - DomainError
             - DomainErrorCode
-        - path: src/components/Field.tsx
-          symbols:
-            - Field
-            - Select
-            - describedBy
-            - useFocusFirstError
-        - path: src/pages/NewApplicationPage.tsx
-          symbols:
-            - NewApplicationPage
-        - path: src/api/client.ts
-          symbols:
-            - ApiError
       tests:
         - path: src/domain/accountOpening.test.ts
-          name: reports each missing or invalid field
-        - path: src/domain/accountOpening.test.ts
           name: accepts a complete application
+        - path: src/domain/accountOpening.test.ts
+          name: reports each missing or invalid field
     provenance: inferred
-  - id: CAP-ACCOUNT-B03
-    description: The system rejects an applicant under 18. Age is counted in whole years on the server's date, and the error is reported together with any other field errors.
+  - id: CAP-ACCOUNT-B02
+    description: The system rejects an applicant under 18 and reports the age error together with any other field errors.
     criteria:
-      - given: An applicant's date of birth makes them 17 on the server's current date
-        when: The application is submitted
-        then: The response is 400 and applicant.dateOfBirth says "The applicant must be at least 18 years old".
-      - given: An applicant turns 18 on the current date
-        when: The age is calculated
-        then: The age is 18 and the date of birth is accepted. The day before the 18th birthday gives 17.
-      - given: An applicant is under 18 and another field is also invalid
-        when: The application is submitted
-        then: Both the date-of-birth error and the other field error are returned in the same response.
-      - given: I am filling in the form
-        when: I look at the Date of birth field
-        then: A hint says the applicant must be at least 18 years old.
+      - given: A valid application whose date of birth makes the applicant 17
+        when: It is validated or submitted through the API
+        then: The system rejects it with status 400 and applicant.dateOfBirth says 'The applicant must be at least 18 years old'.
+      - given: An under-age applicant and an empty account type
+        when: The application is validated
+        then: The errors include both applicant.dateOfBirth and accountType.
+      - given: A date of birth exactly 18 years before today, and one a day later
+        when: Age is calculated in whole years using UTC dates
+        then: The first gives 18 and the second gives 17.
     evidence:
       code:
         - path: src/domain/accountOpening.ts
@@ -141,9 +85,6 @@ behaviors:
             - MINIMUM_AGE
             - ageOn
             - validateApplication
-        - path: src/pages/NewApplicationPage.tsx
-          symbols:
-            - NewApplicationPage
         - path: server/api.ts
           symbols:
             - createApi
@@ -157,64 +98,108 @@ behaviors:
         - path: server/api.test.ts
           name: rejects an under-age applicant
     provenance: inferred
-  - id: CAP-ACCOUNT-B04
-    description: The system validates the applicant's contact details and residential address. Email must be a valid address, the phone number needs at least 7 digits, and the address needs a street, a city, a US state and a 5-digit ZIP code. The state is upper-cased.
+  - id: CAP-ACCOUNT-B03
+    description: The system rejects a phone number that is not 7 to 20 allowed characters or has fewer than 7 digits.
     criteria:
-      - given: A phone number contains no digits, such as "-------"
-        when: The application is submitted
-        then: applicant.phone is "Enter a valid phone number".
-      - given: An email is not a valid address
-        when: The application is submitted
-        then: applicant.email is "Enter a valid email address".
-      - given: The address has an unknown state or a ZIP code that is not 5 digits
-        when: The application is submitted
-        then: The errors are "Choose a US state" and "Enter a 5-digit ZIP code" under applicant.address.state and applicant.address.postalCode.
-      - given: The address state is given in lower case, such as "ny"
-        when: The address is validated
-        then: The state is stored as "NY".
+      - given: A phone value of '-------'
+        when: The application is validated
+        then: applicant.phone is 'Enter a valid phone number'.
+      - given: A phone like '(212) 555-0148'
+        when: The application is validated
+        then: The phone is accepted.
     evidence:
       code:
         - path: src/domain/accountOpening.ts
           symbols:
-            - emailSchema
             - phoneSchema
             - applicationSchema
+      tests:
+        - path: src/domain/accountOpening.test.ts
+          name: rejects a phone number with no digits
+    provenance: inferred
+  - id: CAP-ACCOUNT-B04
+    description: "The system validates the applicant's residential address as a US address: street, city, a known state and a 5-digit ZIP code. It upper-cases the state."
+    criteria:
+      - given: An applicant address with an empty ZIP code
+        when: The application is validated
+        then: applicant.address.postalCode is reported as an error.
+      - given: An address with state 'ma' in lower case
+        when: It is parsed
+        then: The state is stored as 'MA'.
+      - given: A ZIP code that is not 5 digits, or a state that is not a US state
+        when: The application is validated
+        then: The messages are 'Enter a 5-digit ZIP code' and 'Choose a US state'.
+    evidence:
+      code:
         - path: src/domain/address.ts
           symbols:
             - addressSchema
             - US_STATES
+            - formatAddress
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - applicationSchema
         - path: src/components/AddressFields.tsx
           symbols:
             - AddressFields
             - EMPTY_ADDRESS
       tests:
         - path: src/domain/accountOpening.test.ts
-          name: rejects a phone number with no digits
-        - path: src/domain/address.test.ts
-          name: accepts a US address and upper-cases the state
-        - path: src/domain/address.test.ts
-          name: rejects an unknown state and a non 5-digit ZIP
+          name: reports each missing or invalid field
     provenance: inferred
   - id: CAP-ACCOUNT-B05
-    description: Only an Advisor can submit an application. For other roles the form page shows a locked message, and the API answers 403 before it checks the other fields.
+    description: An advisor submits an application. The system stores it with status SUBMITTED, the next APP-n ID, the submitter's name and time, and a first history entry.
     criteria:
-      - given: I am acting as Supervising Principal or Operations
-        when: I open /applications/new
-        then: I see "Only an Advisor can start an application", "Switch to Advisor in the top bar." and a "Back to account opening" link. There is no form.
-      - given: A POST to /api/applications has a non-Advisor actor
-        when: The server handles it
-        then: The response is 403 FORBIDDEN with "You need the Advisor role to submit an account application." and nothing is saved.
-      - given: I am acting as Advisor
-        when: I open the Account opening list
-        then: I see a "Start new application" button that goes to /applications/new. Other roles do not see it on the page header.
+      - given: The acting user is an Advisor and the application is valid
+        when: They POST /api/applications
+        then: The system responds 201 with the application. Its status is SUBMITTED and its ID is the next APP number (APP-2 on seed data).
+      - given: A submitted application
+        when: Its history is read
+        then: It has one 'Application submitted' entry whose detail reads '<account type label> for <first> <last>.'. submittedBy is the advisor's name.
+      - given: An invalid application
+        when: It is submitted
+        then: The system responds 400 with field errors and stores nothing.
     evidence:
       code:
-        - path: src/pages/NewApplicationPage.tsx
+        - path: src/domain/accountOpening.ts
           symbols:
-            - NewApplicationPage
-        - path: src/pages/ApplicationsPage.tsx
+            - submitApplication
+            - validateApplication
+        - path: server/api.ts
           symbols:
-            - ApplicationsPage
+            - createApi
+            - readActor
+            - parse
+        - path: src/domain/types.ts
+          symbols:
+            - AccountApplication
+            - AccountApplicationInput
+            - AccountApplicationStatus
+            - AuditEvent
+            - Db
+      tests:
+        - path: src/domain/accountOpening.test.ts
+          name: submits for Operations review
+        - path: server/api.test.ts
+          name: submits an application and opens the account on Operations approval
+    provenance: inferred
+  - id: CAP-ACCOUNT-B06
+    description: Only an Advisor can submit an application. The role is checked before the application is validated.
+    criteria:
+      - given: The actor's role is Supervising Principal or Operations
+        when: They submit an application
+        then: The system responds 403 FORBIDDEN with 'You need the Advisor role to submit an account application.' and stores nothing.
+      - given: An actor with a missing name or an unknown role
+        when: They submit an application
+        then: The system responds 400 VALIDATION.
+    evidence:
+      code:
+        - path: server/api.ts
+          symbols:
+            - createApi
+            - readActor
+            - actorSchema
+            - actorBodySchema
         - path: src/domain/accountOpening.ts
           symbols:
             - submitApplication
@@ -222,30 +207,24 @@ behaviors:
           symbols:
             - requireRole
             - ROLE_LABELS
-        - path: server/api.ts
-          symbols:
-            - createApi
-            - readActor
-        - path: src/components/PageState.tsx
-          symbols:
-            - EmptyState
+            - DEMO_USERS
       tests: []
     provenance: inferred
-  - id: CAP-ACCOUNT-B06
-    description: Operations approves a submitted application. The system opens the account, creates a client from the applicant with the next client ID and account number, and marks the application APPROVED.
+  - id: CAP-ACCOUNT-B07
+    description: Operations approves a submitted application. The application becomes APPROVED, the account is opened, and the applicant becomes a client.
     criteria:
-      - given: I am acting as Operations and application APP-1 is waiting for approval
-        when: I click "Approve and open account"
-        then: The application status becomes APPROVED ("Account opened"), a toast says "Application APP-1 approved", and a notice shows the account number with a "View client C-1005" link.
-      - given: An application for Grace Hopper is approved as the first approval after the seed
-        when: The server handles the approval
-        then: The response has clientId C-1005, accountNumber WS-400105, and a client named "Grace Hopper". GET /api/clients/C-1005 then returns 200.
-      - given: An application is approved
-        when: The client is created
-        then: The client takes the applicant's name, email and address, uses the application's account type, and has openedAt set to the approval time. The address becomes the effective mailing address.
-      - given: An application was approved
-        when: I open the new client's page
-        then: The effective address matches the application's residential address.
+      - given: A SUBMITTED application and the acting user is Operations
+        when: They POST /api/applications/:id/approve
+        then: The system responds 200. The application is APPROVED with a clientId and accountNumber, and a new client is returned in the same response.
+      - given: Seed counters that give C-1005 and WS-400105 next
+        when: The approval succeeds
+        then: The client is C-1005 named '<first> <last>'. The client takes the applicant's email, the application's account type and the applicant's address as its effective address. The account number is WS-400105. The open time is the approval time.
+      - given: An approved application
+        when: GET /api/clients/:clientId is called
+        then: The new client is found (200).
+      - given: An approved application
+        when: Its history is read
+        then: A new 'Approved' entry says 'Account <number> opened for client <id>.'. Earlier entries are kept.
     evidence:
       code:
         - path: src/domain/accountOpening.ts
@@ -255,44 +234,31 @@ behaviors:
         - path: server/api.ts
           symbols:
             - createApi
-        - path: src/pages/ApplicationPage.tsx
-          symbols:
-            - ApplicationPage
-        - path: src/api/client.ts
-          symbols:
-            - api
         - path: src/api/contract.ts
           symbols:
             - ApproveApplicationResponse
-            - ApplicationResponse
         - path: src/domain/types.ts
           symbols:
-            - AccountApplication
             - Client
             - Db
       tests:
-        - path: src/App.test.tsx
-          name: lets Operations approve a submitted application and adds the client
         - path: src/domain/accountOpening.test.ts
           name: opens the account and creates the client when Operations approves
         - path: server/api.test.ts
           name: submits an application and opens the account on Operations approval
     provenance: inferred
-  - id: CAP-ACCOUNT-B07
-    description: The system limits approval to Operations and to applications still waiting. A repeat approval is refused with a conflict, an approval by another role is refused as forbidden, and an unknown application ID returns not found.
+  - id: CAP-ACCOUNT-B08
+    description: Only Operations can approve an application, and only while it is waiting.
     criteria:
-      - given: An application is already APPROVED
+      - given: A SUBMITTED application and the actor is an Advisor
+        when: They approve it
+        then: The system responds 403 with 'You need the Operations role to approve an account application.' and the application is unchanged.
+      - given: An application that is already APPROVED
         when: Operations approves it again
-        then: The response is 409 CONFLICT with "This application is not waiting for approval." and no second client is created.
-      - given: An actor who is not Operations tries to approve
-        when: The approval is requested
-        then: The response is 403 with "You need the Operations role to approve an account application."
-      - given: An application ID does not exist
-        when: Someone approves or opens it
-        then: The response is 404 "Application not found." and the page shows an error notice with a "Back to account opening" button.
-      - given: The approval fails on the server
-        when: I click the approve button
-        then: An error notice with the server message appears under the button and the button is enabled again.
+        then: The system responds 409 CONFLICT with 'This application is not waiting for approval.' and creates no second client.
+      - given: An application ID that does not exist
+        when: An approval is sent
+        then: The system responds 404 'Application not found.'
     evidence:
       code:
         - path: src/domain/accountOpening.ts
@@ -300,131 +266,74 @@ behaviors:
             - approveApplication
             - isPendingApplication
             - canApproveApplication
+            - APPLICATION_APPROVER
         - path: src/domain/roles.ts
           symbols:
             - requireRole
+        - path: src/domain/errors.ts
+          symbols:
+            - DomainError
         - path: server/api.ts
           symbols:
             - createApi
-            - errorResponse
             - STATUS
-        - path: src/pages/ApplicationPage.tsx
-          symbols:
-            - ApplicationPage
-        - path: src/components/PageState.tsx
-          symbols:
-            - PageError
+            - errorResponse
       tests:
-        - path: server/api.test.ts
-          name: refuses to approve the same application twice (409)
-        - path: src/domain/accountOpening.test.ts
-          name: refuses to approve an application twice
         - path: src/domain/accountOpening.test.ts
           name: only lets Operations approve
-    provenance: inferred
-  - id: CAP-ACCOUNT-B08
-    description: The application page shows the approval panel only while the application is waiting. Operations sees the approve button, and other roles see a locked note.
-    criteria:
-      - given: An application is SUBMITTED and I am acting as Operations
-        when: I open its page
-        then: I see the card "Open this account?" with the button "Approve and open account", and the "Operations review" step says "Needs you".
-      - given: An application is SUBMITTED and I am acting as Advisor or Supervising Principal
-        when: I open its page
-        then: I see "Waiting for Operations. Switch role in the top bar to approve." instead of the button, and the review step says "Waiting for approval".
-      - given: An application is APPROVED
-        when: I open its page
-        then: The approval card is not shown, and all three steps (Submitted, Operations review, Account open) are done.
-    evidence:
-      code:
-        - path: src/pages/ApplicationPage.tsx
-          symbols:
-            - ApplicationPage
-            - applicationSteps
-        - path: src/domain/accountOpening.ts
-          symbols:
-            - canApproveApplication
-            - isPendingApplication
-        - path: src/components/PageState.tsx
-          symbols:
-            - Locked
-        - path: src/components/Steps.tsx
-          symbols:
-            - Steps
-            - Step
-      tests:
-        - path: src/App.test.tsx
-          name: lets Operations approve a submitted application and adds the client
+        - path: src/domain/accountOpening.test.ts
+          name: refuses to approve an application twice
+        - path: server/api.test.ts
+          name: refuses to approve the same application twice (409)
     provenance: inferred
   - id: CAP-ACCOUNT-B09
-    description: "The application page shows what was submitted: applicant details, account choices, status badge, progress steps and the history of the application."
+    description: The system lists applications newest first and returns one application by ID.
     criteria:
-      - given: An application exists
-        when: I open /applications/:id
-        then: I see the applicant's name as the heading, the application ID, who submitted it and when, a status badge, an Applicant card (name, date of birth, email, phone, residential address) and an Account card (account type, investment objective, risk tolerance, shown as labels).
-      - given: An application is APPROVED
-        when: I open its page
-        then: The facts show the account number and a success notice "Account … is open." links to the client. The history lists "Approved" with the text "Account <number> opened for client <id>.".
-      - given: An application is waiting
-        when: I open its page
-        then: The badge reads "Awaiting approval", and the page text says Operations still has to approve.
-      - given: The page is loading
-        when: The application has not arrived yet
-        then: A loading placeholder labelled "Loading application…" is shown.
+      - given: Several applications are stored
+        when: GET /api/applications is called
+        then: The system responds 200 with { applications } in reverse order of creation.
+      - given: An existing application ID
+        when: GET /api/applications/:id is called
+        then: The system responds 200 with { application }.
+      - given: An unknown application ID
+        when: GET /api/applications/:id is called
+        then: The system responds 404 NOT_FOUND.
     evidence:
       code:
-        - path: src/pages/ApplicationPage.tsx
+        - path: server/api.ts
           symbols:
-            - ApplicationPage
-            - applicationSteps
-        - path: src/components/History.tsx
+            - createApi
+        - path: src/api/contract.ts
           symbols:
-            - History
-        - path: src/components/StatusBadge.tsx
+            - ApplicationsResponse
+            - ApplicationResponse
+            - ApiErrorBody
+        - path: src/api/client.ts
           symbols:
-            - StatusBadge
-            - BADGES
-        - path: src/components/Steps.tsx
-          symbols:
-            - Steps
-        - path: src/components/Avatar.tsx
-          symbols:
-            - Avatar
-        - path: src/components/Notice.tsx
-          symbols:
-            - Notice
-        - path: src/components/PageState.tsx
-          symbols:
-            - PageLoading
-            - PageError
-        - path: src/domain/accountOpening.ts
-          symbols:
-            - ACCOUNT_TYPE_LABELS
-            - OBJECTIVE_LABELS
-            - RISK_LABELS
+            - api
+            - ApiError
       tests:
-        - path: src/App.test.tsx
-          name: lets an advisor submit a new application
-        - path: src/App.test.tsx
-          name: lets Operations approve a submitted application and adds the client
+        - path: server/api.test.ts
+          name: creates the data file once when the first requests arrive together
     provenance: inferred
   - id: CAP-ACCOUNT-B10
-    description: The Account opening list shows all applications, newest first, with a summary of totals, applications in Operations review and opened accounts. The header text says how many are waiting.
+    description: The Account opening page shows a summary of counts and a table of applications. The header line says how many applications wait for Operations approval.
     criteria:
-      - given: Two applications exist and one is SUBMITTED
-        when: I open /applications
-        then: The summary shows Applications 2, In Operations review 1 and Opened 1. The subtitle says "1 application needs Operations approval." and the table lists them newest first.
-      - given: No application is waiting
-        when: I open the list
-        then: The subtitle reads "No applications are waiting for approval." and the review count stays at zero without the attention style.
-      - given: An application is waiting and I am acting as Operations
-        when: I look at the "In Operations review" figure
-        then: The note reads "Waiting for you". For other roles it reads "With Operations".
+      - given: Two applications are waiting for approval
+        when: The user opens /applications
+        then: The subtitle reads '2 applications need Operations approval. The account opens once it is approved.' When none wait, it reads 'No applications are waiting for approval.'
+      - given: Applications are loaded
+        when: The page renders
+        then: The summary shows Applications (total), In Operations review (SUBMITTED count) and Opened (the rest). The review note is 'Waiting for you' for Operations, 'With Operations' for other roles and 'Nothing is waiting' at zero.
+      - given: Applications are loaded
+        when: The table renders
+        then: Each row shows the applicant's name and email, application ID, account type, submitted time with 'by <name>' and a status badge. Waiting rows are marked as needing a person.
+      - given: The list request fails
+        when: The page renders
+        then: An error notice shows the message. While loading, a loading placeholder shows.
       - given: There are no applications
-        when: I open the list
-        then: I see "No applications yet" with an inbox icon. An Advisor also sees a "Start new application" button.
-      - given: The list is loading or fails to load
-        when: I open the page
-        then: A loading placeholder is shown, or an error notice with the server message.
+        when: The page renders
+        then: An empty state reads 'No applications yet'.
     evidence:
       code:
         - path: src/pages/ApplicationsPage.tsx
@@ -435,38 +344,43 @@ behaviors:
           symbols:
             - Summary
             - SummaryItem
+        - path: src/components/StatusBadge.tsx
+          symbols:
+            - StatusBadge
+            - BADGES
         - path: src/components/PageState.tsx
           symbols:
             - EmptyState
             - ListLoading
-        - path: src/components/StatusBadge.tsx
+        - path: src/components/Notice.tsx
           symbols:
-            - StatusBadge
-        - path: server/api.ts
+            - Notice
+        - path: src/components/Avatar.tsx
           symbols:
-            - createApi
-        - path: src/api/contract.ts
+            - Avatar
+        - path: src/api/useResource.ts
           symbols:
-            - ApplicationsResponse
-      tests:
-        - path: server/api.test.ts
-          name: creates the data file once when the first requests arrive together
+            - useResource
+        - path: src/format.ts
+          symbols:
+            - formatDateTime
+      tests: []
     provenance: inferred
   - id: CAP-ACCOUNT-B11
-    description: Users can narrow the applications list. They can search by applicant name, ID, email or account type, and they can switch to show only applications in review. The search runs on the rows already loaded.
+    description: Users filter the loaded applications by search text and by an 'In review' switch.
     criteria:
-      - given: The list is shown
-        when: I type words into "Filter applications"
-        then: Only rows that contain every word in the name, application ID, email or account type label remain, case-insensitively, and the count reads "N of M applications".
-      - given: The list is shown
-        when: I press "In review"
-        then: Only SUBMITTED applications remain. The button shows the number waiting, and "All" brings every row back.
-      - given: My filter matches nothing
-        when: The list is filtered
-        then: I see "No applications match", or "Nothing in review" when only the switch is on. A "Show all applications" button clears both filters and focuses the search box.
-      - given: The search box has text
-        when: I click the "Clear search" (×) button
-        then: The search text is emptied and the box gets focus.
+      - given: The list is loaded
+        when: The user types words into 'Filter applications'
+        then: Only applications where every word appears in the first name, last name, ID, email or account type label remain. The match ignores case. The count reads 'N of M applications'.
+      - given: The list is loaded
+        when: The user turns on 'In review'
+        then: Only SUBMITTED applications remain. The button shows the waiting count.
+      - given: The filter matches nothing
+        when: The table would be empty
+        then: An empty state reads 'No applications match', or 'Nothing in review' when only the switch is on. 'Show all applications' clears both filters and focuses the search box.
+      - given: A search text is present
+        when: The user presses the 'Clear search' button
+        then: The text is cleared and the search box gets focus.
     evidence:
       code:
         - path: src/pages/ApplicationsPage.tsx
@@ -482,17 +396,14 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-ACCOUNT-B12
-    description: A user opens an application from the list by clicking its name link or anywhere on the row. Rows waiting for a person are marked.
+    description: Clicking an application row, or its name link, opens that application. A click on a control inside the row, a modified click, or a click while text is selected does not open it.
     criteria:
-      - given: The list is shown
-        when: I click an empty part of a row
-        then: The browser goes to /applications/<id>.
-      - given: The list is shown
-        when: I click the name link, or hold Cmd/Ctrl/Shift/Alt, use a non-primary mouse button, or have text selected
-        then: The row click handler does nothing extra. The link or browser handles the click.
-      - given: An application is SUBMITTED
-        when: I look at its row
-        then: The row has the needs-person style and an "Awaiting approval" badge. Approved rows show "Account opened".
+      - given: The applications table is shown
+        when: The user clicks a row (not on a link or button)
+        then: The app navigates to /applications/<id>.
+      - given: The table is shown
+        when: The user clicks with Cmd, Ctrl, Shift or Alt, or with a non-primary button, or has text selected
+        then: The row does not navigate.
     evidence:
       code:
         - path: src/components/openRow.ts
@@ -502,299 +413,532 @@ behaviors:
         - path: src/pages/ApplicationsPage.tsx
           symbols:
             - ApplicationsPage
-        - path: src/components/Avatar.tsx
-          symbols:
-            - Avatar
-        - path: src/components/StatusBadge.tsx
-          symbols:
-            - StatusBadge
       tests: []
     provenance: inferred
   - id: CAP-ACCOUNT-B13
-    description: The API returns the list of applications newest first, or a single application by ID. Unknown routes and IDs return a JSON error.
+    description: Only an Advisor sees the 'Start new application' button on the Account opening page.
     criteria:
-      - given: Applications exist
-        when: A client calls GET /api/applications
-        then: The response is 200 with { applications } in reverse creation order.
-      - given: An application ID exists
-        when: A client calls GET /api/applications/:id
-        then: The response is 200 with { application }. An unknown ID returns 404 NOT_FOUND.
-      - given: Any API error occurs
-        when: The response is built
-        then: 'The body is { error: { code, message, fields? } } with status 400, 403, 404 or 409 by error code. An unexpected failure returns 500 INTERNAL "Something went wrong. Try again."'
+      - given: The user acts as Advisor
+        when: They open /applications
+        then: "'Start new application' links to /applications/new, in the header and in the empty state."
+      - given: The user acts as Supervising Principal or Operations
+        when: They open /applications
+        then: No 'Start new application' button is shown.
     evidence:
       code:
-        - path: server/api.ts
+        - path: src/pages/ApplicationsPage.tsx
           symbols:
-            - createApi
-            - errorResponse
-            - STATUS
-            - ApiResponse
-        - path: src/api/contract.ts
+            - ApplicationsPage
+      tests: []
+    provenance: inferred
+  - id: CAP-ACCOUNT-B14
+    description: The new application form collects applicant, address and account details. It shows server field errors next to the matching fields and moves focus to the first one.
+    criteria:
+      - given: The user acts as Advisor
+        when: They fill in every field and press 'Submit application'
+        then: The app shows a toast 'Application <id> submitted' and opens /applications/<id>, where the applicant's name and 'Awaiting approval' are shown.
+      - given: The form has invalid or empty fields
+        when: The user submits
+        then: The server's messages show under the matching fields (for example under 'Account type' or 'ZIP code'). A general error notice shows, the first invalid field gets focus, and no application is created.
+      - given: A request is in progress
+        when: The form is busy
+        then: "'Submit application' is disabled."
+      - given: The form is shown
+        when: The user presses Cancel
+        then: The app goes to /applications.
+    evidence:
+      code:
+        - path: src/pages/NewApplicationPage.tsx
           symbols:
-            - ApplicationsResponse
-            - ApplicationResponse
-            - ApiErrorBody
+            - NewApplicationPage
+            - EMPTY_APPLICANT
+        - path: src/components/AddressFields.tsx
+          symbols:
+            - AddressFields
+            - EMPTY_ADDRESS
+        - path: src/components/Field.tsx
+          symbols:
+            - Field
+            - Select
+            - describedBy
+            - useFocusFirstError
+        - path: src/components/Toast.tsx
+          symbols:
+            - ToastProvider
+            - useToast
         - path: src/api/client.ts
           symbols:
             - api
             - ApiError
-            - request
+        - path: src/domain/types.ts
+          symbols:
+            - AccountApplicationDraft
+            - Applicant
+            - FieldErrors
       tests:
-        - path: server/api.test.ts
-          name: creates the data file once when the first requests arrive together
+        - path: src/App.test.tsx
+          name: lets an advisor submit a new application
     provenance: inferred
-  - id: CAP-ACCOUNT-B14
-    description: Each submission and approval appends an audit entry to the application's history, and earlier entries are never changed. The history is shown oldest first.
+  - id: CAP-ACCOUNT-B15
+    description: The new application page is locked for roles other than Advisor.
     criteria:
-      - given: An application is submitted and then approved
-        when: I view its history
-        then: I see "Application submitted" followed by "Approved". Each entry shows the date and time, the detail text, the actor's name and role.
-      - given: A history entry was made by the system
-        when: It is displayed
-        then: The actor line shows "System" without a role.
+      - given: The user acts as Supervising Principal or Operations
+        when: They open /applications/new
+        then: The page shows 'Only an Advisor can start an application' with 'Switch to Advisor in the top bar.' and a 'Back to account opening' link. No form is shown.
     evidence:
       code:
-        - path: src/domain/accountOpening.ts
+        - path: src/pages/NewApplicationPage.tsx
           symbols:
-            - submitApplication
-            - approveApplication
+            - NewApplicationPage
+      tests: []
+    provenance: inferred
+  - id: CAP-ACCOUNT-B16
+    description: The application review page shows the submission details, a status badge, a progress track and the history.
+    criteria:
+      - given: An existing application
+        when: The user opens /applications/:id
+        then: The page shows the applicant's name, application ID, submitted by, submitted time, the account number once opened, a status badge ('Awaiting approval' or 'Account opened'), and the Applicant and Account cards (date of birth, email, phone, residential address, account type, investment objective, risk tolerance).
+      - given: A SUBMITTED application
+        when: The progress track is shown
+        then: "'Submitted' is done, 'Operations review' is current, and 'Account open' is upcoming with 'After approval'. The review caption is 'Needs you' for Operations and 'Waiting for approval' for others."
+      - given: An APPROVED application
+        when: The progress track is shown
+        then: All three steps are done. The approver's name and the approval time are shown as captions.
+      - given: The application ID does not exist
+        when: The page loads
+        then: An error notice with a 'Back to account opening' link shows. While loading, a loading placeholder shows.
+      - given: An application with history
+        when: The page renders
+        then: The history lists each entry, oldest first, with action, time, detail and 'actor · role' (or 'System').
+    evidence:
+      code:
+        - path: src/pages/ApplicationPage.tsx
+          symbols:
+            - ApplicationPage
+            - applicationSteps
+        - path: src/components/Steps.tsx
+          symbols:
+            - Steps
+            - Step
         - path: src/components/History.tsx
           symbols:
             - History
-        - path: src/domain/types.ts
+        - path: src/components/StatusBadge.tsx
           symbols:
-            - AuditEvent
-            - AccountApplication
-      tests: []
+            - StatusBadge
+        - path: src/components/PageState.tsx
+          symbols:
+            - PageError
+            - PageLoading
+        - path: src/format.ts
+          symbols:
+            - formatDate
+            - formatDateTime
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - ACCOUNT_TYPE_LABELS
+            - OBJECTIVE_LABELS
+            - RISK_LABELS
+      tests:
+        - path: src/App.test.tsx
+          name: lets Operations approve a submitted application and adds the client
+    provenance: inferred
+  - id: CAP-ACCOUNT-B17
+    description: On the review page, only Operations sees the 'Approve and open account' button, and only while the application waits. Other roles see a locked note.
+    criteria:
+      - given: A SUBMITTED application and the user acts as Operations
+        when: They open the page
+        then: The 'Open this account?' card shows an enabled 'Approve and open account' button.
+      - given: A SUBMITTED application and the user acts as Advisor or Supervising Principal
+        when: They open the page
+        then: The card shows 'Waiting for Operations. Switch role in the top bar to approve.' and no button.
+      - given: An APPROVED application
+        when: The page renders
+        then: The approval card is not shown.
+    evidence:
+      code:
+        - path: src/pages/ApplicationPage.tsx
+          symbols:
+            - ApplicationPage
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - canApproveApplication
+            - isPendingApplication
+        - path: src/components/PageState.tsx
+          symbols:
+            - Locked
+      tests:
+        - path: src/App.test.tsx
+          name: lets Operations approve a submitted application and adds the client
+    provenance: inferred
+  - id: CAP-ACCOUNT-B18
+    description: After Operations approves, the review page updates in place with a toast, a success notice and a link to the new client.
+    criteria:
+      - given: Operations presses 'Approve and open account'
+        when: The approval succeeds
+        then: A toast 'Application <id> approved' shows. The badge becomes 'Account opened'. A notice 'Account <number> is open.' links to 'View client <clientId>'.
+      - given: The notice link is followed
+        when: The client page opens
+        then: It shows the applicant's address as the effective address.
+      - given: The approval request fails
+        when: The button was pressed
+        then: An error notice shows the server message, and the button is enabled again.
+      - given: The request is in progress
+        when: The button is pressed
+        then: The button is disabled and marked busy.
+    evidence:
+      code:
+        - path: src/pages/ApplicationPage.tsx
+          symbols:
+            - ApplicationPage
+        - path: src/components/Toast.tsx
+          symbols:
+            - ToastProvider
+            - useToast
+            - LIFETIME_MS
+        - path: src/components/Notice.tsx
+          symbols:
+            - Notice
+        - path: src/components/Icon.tsx
+          symbols:
+            - SuccessMark
+        - path: src/api/useResource.ts
+          symbols:
+            - useResource
+        - path: src/api/client.ts
+          symbols:
+            - api
+      tests:
+        - path: src/App.test.tsx
+          name: lets Operations approve a submitted application and adds the client
+    provenance: inferred
+  - id: CAP-ACCOUNT-B19
+    description: API failures use one error shape. Domain errors map to 400, 403, 404 and 409, and unexpected errors return a generic 500.
+    criteria:
+      - given: A domain error is thrown
+        when: The API answers
+        then: "The body is { error: { code, message, fields? } } with status 400 for VALIDATION, 403 for FORBIDDEN, 404 for NOT_FOUND and 409 for CONFLICT."
+      - given: An unexpected error is thrown
+        when: The API answers
+        then: The response is 500 with code INTERNAL and 'Something went wrong. Try again.'
+      - given: No route matches
+        when: The API is called
+        then: The response is 404 'No such API route.'
+      - given: A failed call from the browser
+        when: The client reads the response
+        then: It throws an ApiError carrying the message, status and per-field messages.
+    evidence:
+      code:
+        - path: server/api.ts
+          symbols:
+            - errorResponse
+            - STATUS
+            - createApi
+            - ApiResponse
+        - path: src/api/client.ts
+          symbols:
+            - ApiError
+            - api
+        - path: src/api/contract.ts
+          symbols:
+            - ApiErrorBody
+        - path: src/domain/errors.ts
+          symbols:
+            - DomainError
+            - DomainErrorCode
+      tests:
+        - path: server/api.test.ts
+          name: refuses to approve the same application twice (409)
+        - path: server/api.test.ts
+          name: rejects an under-age applicant
     provenance: inferred
 ---
 
 # Account opening
 
-An advisor submits a new-account application. The system validates it, including a minimum applicant age of 18. Operations reviews and approves it, which opens the account and creates the client. Users can list, filter and open applications.
+An advisor submits a new-account application. The server checks its fields and that the applicant is at least 18. Operations reviews and approves it, which opens the account and adds the applicant as a client. Users can list, filter and open applications.
 
 ## Purpose
 
-Advisors use it to onboard a new client with the client present. Operations uses it to review submitted applications and open the accounts. Everyone can see where each application stands.
+Advisors use it to onboard a new client with the client present. Operations uses it to review and approve those applications, so the account opens and the applicant appears under Clients. Everyone else can see where each application stands.
 
 ## Behaviors
 
-### CAP-ACCOUNT-B01: An advisor submits a new-account application. The system saves it as SUBMITTED with the next APP-n ID, confirms with a toast, and opens the application's page.
+### CAP-ACCOUNT-B01: The system checks every application field and returns one message per invalid field, keyed by a dotted path such as applicant.address.postalCode.
 
-- **Given** I am acting as Advisor and I have filled in every field of the form on /applications/new correctly, **when** I click "Submit application", **then** The application is saved with status SUBMITTED (shown as "Awaiting approval"). The browser goes to /applications/APP-2 for the first new application after the seed, and the applicant's name is the page heading..
-- **Given** An application was just submitted, **when** I look at its history, **then** It has one entry, "Application submitted", with the account type label and the applicant's name, and the submitting advisor's name and role..
-- **Given** A submit is in progress, **when** I look at the submit button, **then** The button is disabled and marked busy..
+- **Given** An application with a bad email, an empty ZIP code and no account type, **when** It is validated, **then** The system rejects it with a VALIDATION error. The field errors are applicant.email, applicant.address.postalCode and accountType, in that order..
+- **Given** A complete, valid application, **when** It is validated, **then** The system accepts it and returns the parsed application..
+- **Given** An application where first name, last name, date of birth, email, phone or address is missing or invalid, or account type, investment objective or risk tolerance is not chosen, **when** It is validated, **then** Each problem field gets a message such as 'Enter the first name', 'Enter the date of birth', 'Choose an account type', 'Choose an investment objective' or 'Choose a risk tolerance'. Only the first issue per field is kept..
 
-Code: `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`, `EMPTY_APPLICANT`), `src/domain/accountOpening.ts` (`submitApplication`, `ACCOUNT_TYPE_LABELS`), `server/api.ts` (`createApi`), `src/api/client.ts` (`api`, `request`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`)
+Code: `src/domain/accountOpening.ts` (`applicationSchema`, `validateApplication`, `emailSchema`, `ACCOUNT_TYPE_LABELS`, `OBJECTIVE_LABELS`, `RISK_LABELS`), `src/domain/validation.ts` (`toFieldErrors`), `src/domain/errors.ts` (`DomainError`, `DomainErrorCode`)
 
-Tests: `src/App.test.tsx`: "lets an advisor submit a new application"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"; `src/domain/accountOpening.test.ts`: "submits for Operations review"
+Tests: `src/domain/accountOpening.test.ts`: "accepts a complete application"; `src/domain/accountOpening.test.ts`: "reports each missing or invalid field"
 
-### CAP-ACCOUNT-B02: The system validates the application and returns one message per invalid field. The form shows each message next to its field and moves focus to the first field with an error. Nothing is saved when any field is invalid.
+### CAP-ACCOUNT-B02: The system rejects an applicant under 18 and reports the age error together with any other field errors.
 
-- **Given** An application has an invalid email, an empty ZIP code and no account type, **when** It is submitted, **then** The response is 400 VALIDATION with field errors for applicant.email, applicant.address.postalCode and accountType, in that order, and nothing is stored..
-- **Given** The form is submitted with errors, **when** The response arrives, **then** Each message appears under its field, the fields are marked invalid, a general error notice is shown, and focus moves to the first invalid field..
-- **Given** Account type, investment objective or risk tolerance is left on "Choose…", **when** I submit, **then** The server reports "Choose an account type", "Choose an investment objective" or "Choose a risk tolerance" for the empty select..
-- **Given** A required first or last name is empty, or the date of birth is not a valid date, **when** I submit, **then** The messages are "Enter the first name", "Enter the last name" and "Enter the date of birth"..
+- **Given** A valid application whose date of birth makes the applicant 17, **when** It is validated or submitted through the API, **then** The system rejects it with status 400 and applicant.dateOfBirth says 'The applicant must be at least 18 years old'..
+- **Given** An under-age applicant and an empty account type, **when** The application is validated, **then** The errors include both applicant.dateOfBirth and accountType..
+- **Given** A date of birth exactly 18 years before today, and one a day later, **when** Age is calculated in whole years using UTC dates, **then** The first gives 18 and the second gives 17..
 
-Code: `src/domain/accountOpening.ts` (`applicationSchema`, `validateApplication`, `emailSchema`, `phoneSchema`, `OBJECTIVE_LABELS`, `RISK_LABELS`), `src/domain/validation.ts` (`toFieldErrors`), `src/domain/errors.ts` (`DomainError`, `DomainErrorCode`), `src/components/Field.tsx` (`Field`, `Select`, `describedBy`, `useFocusFirstError`), `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`), `src/api/client.ts` (`ApiError`)
-
-Tests: `src/domain/accountOpening.test.ts`: "reports each missing or invalid field"; `src/domain/accountOpening.test.ts`: "accepts a complete application"
-
-### CAP-ACCOUNT-B03: The system rejects an applicant under 18. Age is counted in whole years on the server's date, and the error is reported together with any other field errors.
-
-- **Given** An applicant's date of birth makes them 17 on the server's current date, **when** The application is submitted, **then** The response is 400 and applicant.dateOfBirth says "The applicant must be at least 18 years old"..
-- **Given** An applicant turns 18 on the current date, **when** The age is calculated, **then** The age is 18 and the date of birth is accepted. The day before the 18th birthday gives 17..
-- **Given** An applicant is under 18 and another field is also invalid, **when** The application is submitted, **then** Both the date-of-birth error and the other field error are returned in the same response..
-- **Given** I am filling in the form, **when** I look at the Date of birth field, **then** A hint says the applicant must be at least 18 years old..
-
-Code: `src/domain/accountOpening.ts` (`MINIMUM_AGE`, `ageOn`, `validateApplication`), `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`), `server/api.ts` (`createApi`)
+Code: `src/domain/accountOpening.ts` (`MINIMUM_AGE`, `ageOn`, `validateApplication`), `server/api.ts` (`createApi`)
 
 Tests: `src/domain/accountOpening.test.ts`: "requires the applicant to be at least 18"; `src/domain/accountOpening.test.ts`: "reports an under-age applicant together with other field errors"; `src/domain/accountOpening.test.ts`: "counts age in whole years"; `server/api.test.ts`: "rejects an under-age applicant"
 
-### CAP-ACCOUNT-B04: The system validates the applicant's contact details and residential address. Email must be a valid address, the phone number needs at least 7 digits, and the address needs a street, a city, a US state and a 5-digit ZIP code. The state is upper-cased.
+### CAP-ACCOUNT-B03: The system rejects a phone number that is not 7 to 20 allowed characters or has fewer than 7 digits.
 
-- **Given** A phone number contains no digits, such as "-------", **when** The application is submitted, **then** applicant.phone is "Enter a valid phone number"..
-- **Given** An email is not a valid address, **when** The application is submitted, **then** applicant.email is "Enter a valid email address"..
-- **Given** The address has an unknown state or a ZIP code that is not 5 digits, **when** The application is submitted, **then** The errors are "Choose a US state" and "Enter a 5-digit ZIP code" under applicant.address.state and applicant.address.postalCode..
-- **Given** The address state is given in lower case, such as "ny", **when** The address is validated, **then** The state is stored as "NY"..
+- **Given** A phone value of '-------', **when** The application is validated, **then** applicant.phone is 'Enter a valid phone number'..
+- **Given** A phone like '(212) 555-0148', **when** The application is validated, **then** The phone is accepted..
 
-Code: `src/domain/accountOpening.ts` (`emailSchema`, `phoneSchema`, `applicationSchema`), `src/domain/address.ts` (`addressSchema`, `US_STATES`), `src/components/AddressFields.tsx` (`AddressFields`, `EMPTY_ADDRESS`)
+Code: `src/domain/accountOpening.ts` (`phoneSchema`, `applicationSchema`)
 
-Tests: `src/domain/accountOpening.test.ts`: "rejects a phone number with no digits"; `src/domain/address.test.ts`: "accepts a US address and upper-cases the state"; `src/domain/address.test.ts`: "rejects an unknown state and a non 5-digit ZIP"
+Tests: `src/domain/accountOpening.test.ts`: "rejects a phone number with no digits"
 
-### CAP-ACCOUNT-B05: Only an Advisor can submit an application. For other roles the form page shows a locked message, and the API answers 403 before it checks the other fields.
+### CAP-ACCOUNT-B04: The system validates the applicant's residential address as a US address: street, city, a known state and a 5-digit ZIP code. It upper-cases the state.
 
-- **Given** I am acting as Supervising Principal or Operations, **when** I open /applications/new, **then** I see "Only an Advisor can start an application", "Switch to Advisor in the top bar." and a "Back to account opening" link. There is no form..
-- **Given** A POST to /api/applications has a non-Advisor actor, **when** The server handles it, **then** The response is 403 FORBIDDEN with "You need the Advisor role to submit an account application." and nothing is saved..
-- **Given** I am acting as Advisor, **when** I open the Account opening list, **then** I see a "Start new application" button that goes to /applications/new. Other roles do not see it on the page header..
+- **Given** An applicant address with an empty ZIP code, **when** The application is validated, **then** applicant.address.postalCode is reported as an error..
+- **Given** An address with state 'ma' in lower case, **when** It is parsed, **then** The state is stored as 'MA'..
+- **Given** A ZIP code that is not 5 digits, or a state that is not a US state, **when** The application is validated, **then** The messages are 'Enter a 5-digit ZIP code' and 'Choose a US state'..
 
-Code: `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`), `src/domain/accountOpening.ts` (`submitApplication`), `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`), `server/api.ts` (`createApi`, `readActor`), `src/components/PageState.tsx` (`EmptyState`)
+Code: `src/domain/address.ts` (`addressSchema`, `US_STATES`, `formatAddress`), `src/domain/accountOpening.ts` (`applicationSchema`), `src/components/AddressFields.tsx` (`AddressFields`, `EMPTY_ADDRESS`)
+
+Tests: `src/domain/accountOpening.test.ts`: "reports each missing or invalid field"
+
+### CAP-ACCOUNT-B05: An advisor submits an application. The system stores it with status SUBMITTED, the next APP-n ID, the submitter's name and time, and a first history entry.
+
+- **Given** The acting user is an Advisor and the application is valid, **when** They POST /api/applications, **then** The system responds 201 with the application. Its status is SUBMITTED and its ID is the next APP number (APP-2 on seed data)..
+- **Given** A submitted application, **when** Its history is read, **then** It has one 'Application submitted' entry whose detail reads '<account type label> for <first> <last>.'. submittedBy is the advisor's name..
+- **Given** An invalid application, **when** It is submitted, **then** The system responds 400 with field errors and stores nothing..
+
+Code: `src/domain/accountOpening.ts` (`submitApplication`, `validateApplication`), `server/api.ts` (`createApi`, `readActor`, `parse`), `src/domain/types.ts` (`AccountApplication`, `AccountApplicationInput`, `AccountApplicationStatus`, `AuditEvent`, `Db`)
+
+Tests: `src/domain/accountOpening.test.ts`: "submits for Operations review"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"
+
+### CAP-ACCOUNT-B06: Only an Advisor can submit an application. The role is checked before the application is validated.
+
+- **Given** The actor's role is Supervising Principal or Operations, **when** They submit an application, **then** The system responds 403 FORBIDDEN with 'You need the Advisor role to submit an account application.' and stores nothing..
+- **Given** An actor with a missing name or an unknown role, **when** They submit an application, **then** The system responds 400 VALIDATION..
+
+Code: `server/api.ts` (`createApi`, `readActor`, `actorSchema`, `actorBodySchema`), `src/domain/accountOpening.ts` (`submitApplication`), `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`, `DEMO_USERS`)
 
 Tests: none yet
 
-### CAP-ACCOUNT-B06: Operations approves a submitted application. The system opens the account, creates a client from the applicant with the next client ID and account number, and marks the application APPROVED.
+### CAP-ACCOUNT-B07: Operations approves a submitted application. The application becomes APPROVED, the account is opened, and the applicant becomes a client.
 
-- **Given** I am acting as Operations and application APP-1 is waiting for approval, **when** I click "Approve and open account", **then** The application status becomes APPROVED ("Account opened"), a toast says "Application APP-1 approved", and a notice shows the account number with a "View client C-1005" link..
-- **Given** An application for Grace Hopper is approved as the first approval after the seed, **when** The server handles the approval, **then** The response has clientId C-1005, accountNumber WS-400105, and a client named "Grace Hopper". GET /api/clients/C-1005 then returns 200..
-- **Given** An application is approved, **when** The client is created, **then** The client takes the applicant's name, email and address, uses the application's account type, and has openedAt set to the approval time. The address becomes the effective mailing address..
-- **Given** An application was approved, **when** I open the new client's page, **then** The effective address matches the application's residential address..
+- **Given** A SUBMITTED application and the acting user is Operations, **when** They POST /api/applications/:id/approve, **then** The system responds 200. The application is APPROVED with a clientId and accountNumber, and a new client is returned in the same response..
+- **Given** Seed counters that give C-1005 and WS-400105 next, **when** The approval succeeds, **then** The client is C-1005 named '<first> <last>'. The client takes the applicant's email, the application's account type and the applicant's address as its effective address. The account number is WS-400105. The open time is the approval time..
+- **Given** An approved application, **when** GET /api/clients/:clientId is called, **then** The new client is found (200)..
+- **Given** An approved application, **when** Its history is read, **then** A new 'Approved' entry says 'Account <number> opened for client <id>.'. Earlier entries are kept..
 
-Code: `src/domain/accountOpening.ts` (`approveApplication`, `APPLICATION_APPROVER`), `server/api.ts` (`createApi`), `src/pages/ApplicationPage.tsx` (`ApplicationPage`), `src/api/client.ts` (`api`), `src/api/contract.ts` (`ApproveApplicationResponse`, `ApplicationResponse`), `src/domain/types.ts` (`AccountApplication`, `Client`, `Db`)
+Code: `src/domain/accountOpening.ts` (`approveApplication`, `APPLICATION_APPROVER`), `server/api.ts` (`createApi`), `src/api/contract.ts` (`ApproveApplicationResponse`), `src/domain/types.ts` (`Client`, `Db`)
 
-Tests: `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"; `src/domain/accountOpening.test.ts`: "opens the account and creates the client when Operations approves"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"
+Tests: `src/domain/accountOpening.test.ts`: "opens the account and creates the client when Operations approves"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"
 
-### CAP-ACCOUNT-B07: The system limits approval to Operations and to applications still waiting. A repeat approval is refused with a conflict, an approval by another role is refused as forbidden, and an unknown application ID returns not found.
+### CAP-ACCOUNT-B08: Only Operations can approve an application, and only while it is waiting.
 
-- **Given** An application is already APPROVED, **when** Operations approves it again, **then** The response is 409 CONFLICT with "This application is not waiting for approval." and no second client is created..
-- **Given** An actor who is not Operations tries to approve, **when** The approval is requested, **then** The response is 403 with "You need the Operations role to approve an account application.".
-- **Given** An application ID does not exist, **when** Someone approves or opens it, **then** The response is 404 "Application not found." and the page shows an error notice with a "Back to account opening" button..
-- **Given** The approval fails on the server, **when** I click the approve button, **then** An error notice with the server message appears under the button and the button is enabled again..
+- **Given** A SUBMITTED application and the actor is an Advisor, **when** They approve it, **then** The system responds 403 with 'You need the Operations role to approve an account application.' and the application is unchanged..
+- **Given** An application that is already APPROVED, **when** Operations approves it again, **then** The system responds 409 CONFLICT with 'This application is not waiting for approval.' and creates no second client..
+- **Given** An application ID that does not exist, **when** An approval is sent, **then** The system responds 404 'Application not found.'.
 
-Code: `src/domain/accountOpening.ts` (`approveApplication`, `isPendingApplication`, `canApproveApplication`), `src/domain/roles.ts` (`requireRole`), `server/api.ts` (`createApi`, `errorResponse`, `STATUS`), `src/pages/ApplicationPage.tsx` (`ApplicationPage`), `src/components/PageState.tsx` (`PageError`)
+Code: `src/domain/accountOpening.ts` (`approveApplication`, `isPendingApplication`, `canApproveApplication`, `APPLICATION_APPROVER`), `src/domain/roles.ts` (`requireRole`), `src/domain/errors.ts` (`DomainError`), `server/api.ts` (`createApi`, `STATUS`, `errorResponse`)
 
-Tests: `server/api.test.ts`: "refuses to approve the same application twice (409)"; `src/domain/accountOpening.test.ts`: "refuses to approve an application twice"; `src/domain/accountOpening.test.ts`: "only lets Operations approve"
+Tests: `src/domain/accountOpening.test.ts`: "only lets Operations approve"; `src/domain/accountOpening.test.ts`: "refuses to approve an application twice"; `server/api.test.ts`: "refuses to approve the same application twice (409)"
 
-### CAP-ACCOUNT-B08: The application page shows the approval panel only while the application is waiting. Operations sees the approve button, and other roles see a locked note.
+### CAP-ACCOUNT-B09: The system lists applications newest first and returns one application by ID.
 
-- **Given** An application is SUBMITTED and I am acting as Operations, **when** I open its page, **then** I see the card "Open this account?" with the button "Approve and open account", and the "Operations review" step says "Needs you"..
-- **Given** An application is SUBMITTED and I am acting as Advisor or Supervising Principal, **when** I open its page, **then** I see "Waiting for Operations. Switch role in the top bar to approve." instead of the button, and the review step says "Waiting for approval"..
-- **Given** An application is APPROVED, **when** I open its page, **then** The approval card is not shown, and all three steps (Submitted, Operations review, Account open) are done..
+- **Given** Several applications are stored, **when** GET /api/applications is called, **then** The system responds 200 with { applications } in reverse order of creation..
+- **Given** An existing application ID, **when** GET /api/applications/:id is called, **then** The system responds 200 with { application }..
+- **Given** An unknown application ID, **when** GET /api/applications/:id is called, **then** The system responds 404 NOT_FOUND..
 
-Code: `src/pages/ApplicationPage.tsx` (`ApplicationPage`, `applicationSteps`), `src/domain/accountOpening.ts` (`canApproveApplication`, `isPendingApplication`), `src/components/PageState.tsx` (`Locked`), `src/components/Steps.tsx` (`Steps`, `Step`)
-
-Tests: `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
-
-### CAP-ACCOUNT-B09: The application page shows what was submitted: applicant details, account choices, status badge, progress steps and the history of the application.
-
-- **Given** An application exists, **when** I open /applications/:id, **then** I see the applicant's name as the heading, the application ID, who submitted it and when, a status badge, an Applicant card (name, date of birth, email, phone, residential address) and an Account card (account type, investment objective, risk tolerance, shown as labels)..
-- **Given** An application is APPROVED, **when** I open its page, **then** The facts show the account number and a success notice "Account … is open." links to the client. The history lists "Approved" with the text "Account <number> opened for client <id>."..
-- **Given** An application is waiting, **when** I open its page, **then** The badge reads "Awaiting approval", and the page text says Operations still has to approve..
-- **Given** The page is loading, **when** The application has not arrived yet, **then** A loading placeholder labelled "Loading application…" is shown..
-
-Code: `src/pages/ApplicationPage.tsx` (`ApplicationPage`, `applicationSteps`), `src/components/History.tsx` (`History`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/components/Steps.tsx` (`Steps`), `src/components/Avatar.tsx` (`Avatar`), `src/components/Notice.tsx` (`Notice`), `src/components/PageState.tsx` (`PageLoading`, `PageError`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`, `OBJECTIVE_LABELS`, `RISK_LABELS`)
-
-Tests: `src/App.test.tsx`: "lets an advisor submit a new application"; `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
-
-### CAP-ACCOUNT-B10: The Account opening list shows all applications, newest first, with a summary of totals, applications in Operations review and opened accounts. The header text says how many are waiting.
-
-- **Given** Two applications exist and one is SUBMITTED, **when** I open /applications, **then** The summary shows Applications 2, In Operations review 1 and Opened 1. The subtitle says "1 application needs Operations approval." and the table lists them newest first..
-- **Given** No application is waiting, **when** I open the list, **then** The subtitle reads "No applications are waiting for approval." and the review count stays at zero without the attention style..
-- **Given** An application is waiting and I am acting as Operations, **when** I look at the "In Operations review" figure, **then** The note reads "Waiting for you". For other roles it reads "With Operations"..
-- **Given** There are no applications, **when** I open the list, **then** I see "No applications yet" with an inbox icon. An Advisor also sees a "Start new application" button..
-- **Given** The list is loading or fails to load, **when** I open the page, **then** A loading placeholder is shown, or an error notice with the server message..
-
-Code: `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`, `loadApplications`), `src/components/Summary.tsx` (`Summary`, `SummaryItem`), `src/components/PageState.tsx` (`EmptyState`, `ListLoading`), `src/components/StatusBadge.tsx` (`StatusBadge`), `server/api.ts` (`createApi`), `src/api/contract.ts` (`ApplicationsResponse`)
+Code: `server/api.ts` (`createApi`), `src/api/contract.ts` (`ApplicationsResponse`, `ApplicationResponse`, `ApiErrorBody`), `src/api/client.ts` (`api`, `ApiError`)
 
 Tests: `server/api.test.ts`: "creates the data file once when the first requests arrive together"
 
-### CAP-ACCOUNT-B11: Users can narrow the applications list. They can search by applicant name, ID, email or account type, and they can switch to show only applications in review. The search runs on the rows already loaded.
+### CAP-ACCOUNT-B10: The Account opening page shows a summary of counts and a table of applications. The header line says how many applications wait for Operations approval.
 
-- **Given** The list is shown, **when** I type words into "Filter applications", **then** Only rows that contain every word in the name, application ID, email or account type label remain, case-insensitively, and the count reads "N of M applications"..
-- **Given** The list is shown, **when** I press "In review", **then** Only SUBMITTED applications remain. The button shows the number waiting, and "All" brings every row back..
-- **Given** My filter matches nothing, **when** The list is filtered, **then** I see "No applications match", or "Nothing in review" when only the switch is on. A "Show all applications" button clears both filters and focuses the search box..
-- **Given** The search box has text, **when** I click the "Clear search" (×) button, **then** The search text is emptied and the box gets focus..
+- **Given** Two applications are waiting for approval, **when** The user opens /applications, **then** The subtitle reads '2 applications need Operations approval. The account opens once it is approved.' When none wait, it reads 'No applications are waiting for approval.'.
+- **Given** Applications are loaded, **when** The page renders, **then** The summary shows Applications (total), In Operations review (SUBMITTED count) and Opened (the rest). The review note is 'Waiting for you' for Operations, 'With Operations' for other roles and 'Nothing is waiting' at zero..
+- **Given** Applications are loaded, **when** The table renders, **then** Each row shows the applicant's name and email, application ID, account type, submitted time with 'by <name>' and a status badge. Waiting rows are marked as needing a person..
+- **Given** The list request fails, **when** The page renders, **then** An error notice shows the message. While loading, a loading placeholder shows..
+- **Given** There are no applications, **when** The page renders, **then** An empty state reads 'No applications yet'..
+
+Code: `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`, `loadApplications`), `src/components/Summary.tsx` (`Summary`, `SummaryItem`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/components/PageState.tsx` (`EmptyState`, `ListLoading`), `src/components/Notice.tsx` (`Notice`), `src/components/Avatar.tsx` (`Avatar`), `src/api/useResource.ts` (`useResource`), `src/format.ts` (`formatDateTime`)
+
+Tests: none yet
+
+### CAP-ACCOUNT-B11: Users filter the loaded applications by search text and by an 'In review' switch.
+
+- **Given** The list is loaded, **when** The user types words into 'Filter applications', **then** Only applications where every word appears in the first name, last name, ID, email or account type label remain. The match ignores case. The count reads 'N of M applications'..
+- **Given** The list is loaded, **when** The user turns on 'In review', **then** Only SUBMITTED applications remain. The button shows the waiting count..
+- **Given** The filter matches nothing, **when** The table would be empty, **then** An empty state reads 'No applications match', or 'Nothing in review' when only the switch is on. 'Show all applications' clears both filters and focuses the search box..
+- **Given** A search text is present, **when** The user presses the 'Clear search' button, **then** The text is cleared and the search box gets focus..
 
 Code: `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`), `src/components/ListToolbar.tsx` (`ListToolbar`, `matchesQuery`), `src/components/PageState.tsx` (`EmptyState`)
 
 Tests: none yet
 
-### CAP-ACCOUNT-B12: A user opens an application from the list by clicking its name link or anywhere on the row. Rows waiting for a person are marked.
+### CAP-ACCOUNT-B12: Clicking an application row, or its name link, opens that application. A click on a control inside the row, a modified click, or a click while text is selected does not open it.
 
-- **Given** The list is shown, **when** I click an empty part of a row, **then** The browser goes to /applications/<id>..
-- **Given** The list is shown, **when** I click the name link, or hold Cmd/Ctrl/Shift/Alt, use a non-primary mouse button, or have text selected, **then** The row click handler does nothing extra. The link or browser handles the click..
-- **Given** An application is SUBMITTED, **when** I look at its row, **then** The row has the needs-person style and an "Awaiting approval" badge. Approved rows show "Account opened"..
+- **Given** The applications table is shown, **when** The user clicks a row (not on a link or button), **then** The app navigates to /applications/<id>..
+- **Given** The table is shown, **when** The user clicks with Cmd, Ctrl, Shift or Alt, or with a non-primary button, or has text selected, **then** The row does not navigate..
 
-Code: `src/components/openRow.ts` (`openRow`, `INTERACTIVE`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`)
+Code: `src/components/openRow.ts` (`openRow`, `INTERACTIVE`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`)
+
+Tests: none yet
+
+### CAP-ACCOUNT-B13: Only an Advisor sees the 'Start new application' button on the Account opening page.
+
+- **Given** The user acts as Advisor, **when** They open /applications, **then** 'Start new application' links to /applications/new, in the header and in the empty state..
+- **Given** The user acts as Supervising Principal or Operations, **when** They open /applications, **then** No 'Start new application' button is shown..
+
+Code: `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`)
 
 Tests: none yet
 
-### CAP-ACCOUNT-B13: The API returns the list of applications newest first, or a single application by ID. Unknown routes and IDs return a JSON error.
+### CAP-ACCOUNT-B14: The new application form collects applicant, address and account details. It shows server field errors next to the matching fields and moves focus to the first one.
 
-- **Given** Applications exist, **when** A client calls GET /api/applications, **then** The response is 200 with { applications } in reverse creation order..
-- **Given** An application ID exists, **when** A client calls GET /api/applications/:id, **then** The response is 200 with { application }. An unknown ID returns 404 NOT_FOUND..
-- **Given** Any API error occurs, **when** The response is built, **then** The body is { error: { code, message, fields? } } with status 400, 403, 404 or 409 by error code. An unexpected failure returns 500 INTERNAL "Something went wrong. Try again.".
+- **Given** The user acts as Advisor, **when** They fill in every field and press 'Submit application', **then** The app shows a toast 'Application <id> submitted' and opens /applications/<id>, where the applicant's name and 'Awaiting approval' are shown..
+- **Given** The form has invalid or empty fields, **when** The user submits, **then** The server's messages show under the matching fields (for example under 'Account type' or 'ZIP code'). A general error notice shows, the first invalid field gets focus, and no application is created..
+- **Given** A request is in progress, **when** The form is busy, **then** 'Submit application' is disabled..
+- **Given** The form is shown, **when** The user presses Cancel, **then** The app goes to /applications..
 
-Code: `server/api.ts` (`createApi`, `errorResponse`, `STATUS`, `ApiResponse`), `src/api/contract.ts` (`ApplicationsResponse`, `ApplicationResponse`, `ApiErrorBody`), `src/api/client.ts` (`api`, `ApiError`, `request`)
+Code: `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`, `EMPTY_APPLICANT`), `src/components/AddressFields.tsx` (`AddressFields`, `EMPTY_ADDRESS`), `src/components/Field.tsx` (`Field`, `Select`, `describedBy`, `useFocusFirstError`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`), `src/api/client.ts` (`api`, `ApiError`), `src/domain/types.ts` (`AccountApplicationDraft`, `Applicant`, `FieldErrors`)
 
-Tests: `server/api.test.ts`: "creates the data file once when the first requests arrive together"
+Tests: `src/App.test.tsx`: "lets an advisor submit a new application"
 
-### CAP-ACCOUNT-B14: Each submission and approval appends an audit entry to the application's history, and earlier entries are never changed. The history is shown oldest first.
+### CAP-ACCOUNT-B15: The new application page is locked for roles other than Advisor.
 
-- **Given** An application is submitted and then approved, **when** I view its history, **then** I see "Application submitted" followed by "Approved". Each entry shows the date and time, the detail text, the actor's name and role..
-- **Given** A history entry was made by the system, **when** It is displayed, **then** The actor line shows "System" without a role..
+- **Given** The user acts as Supervising Principal or Operations, **when** They open /applications/new, **then** The page shows 'Only an Advisor can start an application' with 'Switch to Advisor in the top bar.' and a 'Back to account opening' link. No form is shown..
 
-Code: `src/domain/accountOpening.ts` (`submitApplication`, `approveApplication`), `src/components/History.tsx` (`History`), `src/domain/types.ts` (`AuditEvent`, `AccountApplication`)
+Code: `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`)
 
 Tests: none yet
+
+### CAP-ACCOUNT-B16: The application review page shows the submission details, a status badge, a progress track and the history.
+
+- **Given** An existing application, **when** The user opens /applications/:id, **then** The page shows the applicant's name, application ID, submitted by, submitted time, the account number once opened, a status badge ('Awaiting approval' or 'Account opened'), and the Applicant and Account cards (date of birth, email, phone, residential address, account type, investment objective, risk tolerance)..
+- **Given** A SUBMITTED application, **when** The progress track is shown, **then** 'Submitted' is done, 'Operations review' is current, and 'Account open' is upcoming with 'After approval'. The review caption is 'Needs you' for Operations and 'Waiting for approval' for others..
+- **Given** An APPROVED application, **when** The progress track is shown, **then** All three steps are done. The approver's name and the approval time are shown as captions..
+- **Given** The application ID does not exist, **when** The page loads, **then** An error notice with a 'Back to account opening' link shows. While loading, a loading placeholder shows..
+- **Given** An application with history, **when** The page renders, **then** The history lists each entry, oldest first, with action, time, detail and 'actor · role' (or 'System')..
+
+Code: `src/pages/ApplicationPage.tsx` (`ApplicationPage`, `applicationSteps`), `src/components/Steps.tsx` (`Steps`, `Step`), `src/components/History.tsx` (`History`), `src/components/StatusBadge.tsx` (`StatusBadge`), `src/components/PageState.tsx` (`PageError`, `PageLoading`), `src/format.ts` (`formatDate`, `formatDateTime`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`, `OBJECTIVE_LABELS`, `RISK_LABELS`)
+
+Tests: `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
+
+### CAP-ACCOUNT-B17: On the review page, only Operations sees the 'Approve and open account' button, and only while the application waits. Other roles see a locked note.
+
+- **Given** A SUBMITTED application and the user acts as Operations, **when** They open the page, **then** The 'Open this account?' card shows an enabled 'Approve and open account' button..
+- **Given** A SUBMITTED application and the user acts as Advisor or Supervising Principal, **when** They open the page, **then** The card shows 'Waiting for Operations. Switch role in the top bar to approve.' and no button..
+- **Given** An APPROVED application, **when** The page renders, **then** The approval card is not shown..
+
+Code: `src/pages/ApplicationPage.tsx` (`ApplicationPage`), `src/domain/accountOpening.ts` (`canApproveApplication`, `isPendingApplication`), `src/components/PageState.tsx` (`Locked`)
+
+Tests: `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
+
+### CAP-ACCOUNT-B18: After Operations approves, the review page updates in place with a toast, a success notice and a link to the new client.
+
+- **Given** Operations presses 'Approve and open account', **when** The approval succeeds, **then** A toast 'Application <id> approved' shows. The badge becomes 'Account opened'. A notice 'Account <number> is open.' links to 'View client <clientId>'..
+- **Given** The notice link is followed, **when** The client page opens, **then** It shows the applicant's address as the effective address..
+- **Given** The approval request fails, **when** The button was pressed, **then** An error notice shows the server message, and the button is enabled again..
+- **Given** The request is in progress, **when** The button is pressed, **then** The button is disabled and marked busy..
+
+Code: `src/pages/ApplicationPage.tsx` (`ApplicationPage`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`, `LIFETIME_MS`), `src/components/Notice.tsx` (`Notice`), `src/components/Icon.tsx` (`SuccessMark`), `src/api/useResource.ts` (`useResource`), `src/api/client.ts` (`api`)
+
+Tests: `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
+
+### CAP-ACCOUNT-B19: API failures use one error shape. Domain errors map to 400, 403, 404 and 409, and unexpected errors return a generic 500.
+
+- **Given** A domain error is thrown, **when** The API answers, **then** The body is { error: { code, message, fields? } } with status 400 for VALIDATION, 403 for FORBIDDEN, 404 for NOT_FOUND and 409 for CONFLICT..
+- **Given** An unexpected error is thrown, **when** The API answers, **then** The response is 500 with code INTERNAL and 'Something went wrong. Try again.'.
+- **Given** No route matches, **when** The API is called, **then** The response is 404 'No such API route.'.
+- **Given** A failed call from the browser, **when** The client reads the response, **then** It throws an ApiError carrying the message, status and per-field messages..
+
+Code: `server/api.ts` (`errorResponse`, `STATUS`, `createApi`, `ApiResponse`), `src/api/client.ts` (`ApiError`, `api`), `src/api/contract.ts` (`ApiErrorBody`), `src/domain/errors.ts` (`DomainError`, `DomainErrorCode`)
+
+Tests: `server/api.test.ts`: "refuses to approve the same application twice (409)"; `server/api.test.ts`: "rejects an under-age applicant"
 
 ## Business rules
 
-- An applicant must be at least 18 years old (MINIMUM_AGE). Age is counted in whole years using the server date in UTC.
-- Only the Advisor role can submit an application. Only the Operations role can approve one (APPLICATION_APPROVER).
-- An application is SUBMITTED until approved, then APPROVED. An application can be approved only once.
-- Approval creates one client per application. The client takes the applicant's name, email, address and account type.
-- IDs come from counters in the data file: APP-n for applications, C-n for clients, WS-n for account numbers (the seed continues at C-1005 and WS-400105).
+- An applicant must be at least 18 years old (MINIMUM_AGE). Age is counted in whole years from the UTC date.
+- Only an Advisor can submit an application. Only Operations can approve one (APPLICATION_APPROVER).
+- An application is pending only while its status is SUBMITTED. Approving an application that is not pending is a CONFLICT.
+- Approving opens the account and creates a client from the applicant. The new client's name is '<first> <last>', and the applicant's email, address and the application's account type carry over.
+- IDs are sequential and come from stored counters: APP-n for applications, C-n for clients and WS-n for account numbers. The client and account counters only move on a successful approval.
 - Account types are Individual brokerage, Traditional IRA and Roth IRA. Investment objectives are Capital preservation, Income, Growth and Speculation. Risk tolerances are Conservative, Moderate and Aggressive.
-- First and last names are required and have a maximum of 50 characters. The phone number has 7 to 20 characters from digits, +, (, ), - and spaces, and needs at least 7 digits.
-- Where several field errors share a path, only the first message is kept.
-- History entries are only appended, never edited or removed.
-- The applicant's residential address becomes the client's mailing address when the account opens.
+- First and last name are required (at most 50 characters each). The date of birth must be a valid ISO date. The email must be a valid address. The phone must be 7 to 20 characters of digits, +, (, ), - or spaces, with at least 7 digits.
+- The applicant address needs a street (at most 100 characters), a city (at most 60), a US state and a 5-digit ZIP code. The state is upper-cased.
+- Field errors are keyed by dotted path. Only the first message per path is kept.
+- Every submission and approval appends an entry to the application's history. Past entries are never changed.
+- An empty select on the form is sent as an empty string, so the server reports it as a missing choice.
+- Orange 'needs a person' styling marks SUBMITTED applications and the approval card. Green marks an opened account.
 
 ## Workflows
 
-### Submit and approve an account application
+### Submit and approve an application
 
-1. An Advisor opens /applications/new, fills in the applicant, residential address and account sections, and clicks "Submit application".
-2. The server checks the role, then validates the input, including age 18+, and saves the application as SUBMITTED with a new APP-n ID.
-3. The browser shows a toast and opens /applications/APP-n, where the status is "Awaiting approval".
-4. Operations switches to the Operations role, opens the application (from the list or the page) and clicks "Approve and open account".
-5. The server checks the role and that the application is still SUBMITTED, creates the client and account number, and marks the application APPROVED.
-6. The page shows "Account opened", the account number, and a link to view the new client.
+1. An Advisor opens Account opening and presses 'Start new application'.
+2. The advisor fills in applicant details, residential address, account type, investment objective and risk tolerance.
+3. The advisor presses 'Submit application'. The server checks the role, then validates the fields and the age.
+4. On success the application is stored as SUBMITTED. A toast shows and the review page opens with 'Awaiting approval'.
+5. Operations opens the application and presses 'Approve and open account'.
+6. The server creates the client and account number and marks the application APPROVED. The page shows 'Account opened' and a link to the new client.
+
+### Fix a rejected submission
+
+1. The advisor submits the form with a missing or invalid field.
+2. The server answers 400 with field errors.
+3. The form shows each message next to its field, and focus moves to the first invalid field.
+4. The advisor corrects the fields and submits again.
 
 ### Find an application
 
-1. A user opens Account opening in the sidebar.
-2. The user reads the summary counts and the subtitle.
-3. The user types in "Filter applications" or presses "In review" to narrow the rows.
-4. The user clicks a row or the applicant's name to open /applications/:id.
+1. The user opens Account opening.
+2. The user types in 'Filter applications' or turns on 'In review'.
+3. The table narrows to matching rows.
+4. The user clicks a row or the applicant's name to open the review page.
 
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/applications` | Lists all applications, newest first, as { applications }. |
-| GET | `/api/applications/:id` | Returns one application as { application }, or 404 if it does not exist. |
-| POST | `/api/applications` | Body { actor, applicant, accountType, investmentObjective, riskTolerance }. Advisor only. Validates the input and returns 201 with { application } in status SUBMITTED. Returns 400 with per-field errors, or 403 for another role. |
-| POST | `/api/applications/:id/approve` | Body { actor }. Operations only. Opens the account and creates the client. Returns 200 with { application, client }. Returns 403 for another role, 404 for an unknown ID, and 409 if it is not waiting for approval. |
+| GET | `/api/applications` | Lists applications, newest first, as { applications }. |
+| GET | `/api/applications/:id` | Returns one application as { application }, or 404. |
+| POST | `/api/applications` | Body { actor, applicant, accountType, investmentObjective, riskTolerance }. Advisor only. Responds 201 with { application }, 400 with field errors, or 403. |
+| POST | `/api/applications/:id/approve` | Body { actor }. Operations only. Opens the account and creates the client. Responds 200 with { application, client }, 403, 404, or 409 if the application is already approved. |
 
 ## Security
 
-- There is no login. The caller sends actor { name, role } in the request body, and the server trusts it. Role checks are a business rule, not authentication, and anyone can claim any role.
-- The server checks the role with requireRole before it validates the application, so a non-Advisor gets 403 and not 400.
-- The actor in the body is validated: the name must be 1–80 characters after trimming, and the role must be one of ADVISOR, SUPERVISING_PRINCIPAL or OPERATIONS. Otherwise the response is 400 VALIDATION.
-- All application input is validated on the server with Zod. The form sends empty selects as-is so the server reports them.
-- Error messages from domain errors are shown to the user. Unexpected errors return a generic message and are logged on the server.
-- The UI hides or locks actions the current role cannot perform. The server enforces them independently.
+- There is no login. The actor (name and role) comes from the request body, and the 'Acting as' picker in the UI chooses it. Role checks are not authentication, and any caller can claim any role.
+- The server enforces the roles. Submitting needs ADVISOR and approving needs OPERATIONS (requireRole). The UI hides the controls as a convenience only.
+- The actor is validated: a name of 1 to 80 characters and a role that is one of the known roles. Otherwise the answer is 400.
+- On submit, the role is checked before the application is validated, so a wrong role gets 403 even with an invalid body.
+- On approve, the application is looked up first (404), then the role is checked (403), then the status is checked (409).
+- Unexpected server errors return a generic message, and the details are only logged on the server.
 
 ## Known issues
 
-- TODO-VERIFY: the seed application APP-1 (README and tests show Ethan Brooks, waiting for Operations) could not be confirmed because seed/db.json was not readable here.
-- The check that stops a second approval and the creation of the client happen in one store write. No code in this capability stops two applications for the same person from becoming two clients, because there is no duplicate check.
-- The new-application form does not clear its fields or reset the busy state after a successful submit. It relies on the page change to the application detail.
-- The date-of-birth input is a native date field, so the typed format depends on the browser. The server only accepts ISO YYYY-MM-DD.
-- Reviewers see no way to reject an application. Approval is the only action, and the status model has only SUBMITTED and APPROVED.
-- The age check uses the server's UTC date, which can differ by a day from the advisor's local date.
+- TODO-VERIFY: No test covers a non-Advisor submitting an application (403), approving an unknown application ID (404), or the GET /api/applications/:id 404 case.
+- No UI test covers the list page, its filters, the locked states for other roles, or the form's field errors for applications.
+- The actor name written into history and 'submittedBy' is taken from the request body and cannot be verified.
+- Nothing prevents duplicate applications for the same person, or a client with the same email as an existing client.
+- The application's phone, date of birth, investment objective and risk tolerance are not copied to the client record. They stay on the application only.
+- The approve response includes the new client, but the review page keeps only the application.
+- The Applications list loads once per page visit and does not refresh on its own. The filter works only on the loaded rows.
+- The ID helper in server/api.ts is called pad but does not pad. IDs are plain numbers such as APP-2.
+- The 'In review' switch and the summary treat every non-SUBMITTED application as opened. This holds only while SUBMITTED and APPROVED are the only statuses.
+- There is no way to reject, edit or withdraw an application.
 
 ## Sources
 
 - `server/api.ts`
 - `src/api/client.ts`
 - `src/api/contract.ts`
+- `src/api/useResource.ts`
 - `src/components/AddressFields.tsx`
 - `src/components/Avatar.tsx`
 - `src/components/Field.tsx`
 - `src/components/History.tsx`
+- `src/components/Icon.tsx`
 - `src/components/ListToolbar.tsx`
 - `src/components/Notice.tsx`
 - `src/components/PageState.tsx`
@@ -809,6 +953,7 @@ Tests: none yet
 - `src/domain/roles.ts`
 - `src/domain/types.ts`
 - `src/domain/validation.ts`
+- `src/format.ts`
 - `src/pages/ApplicationPage.tsx`
 - `src/pages/ApplicationsPage.tsx`
 - `src/pages/NewApplicationPage.tsx`
