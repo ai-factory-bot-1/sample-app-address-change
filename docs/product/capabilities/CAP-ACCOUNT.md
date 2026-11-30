@@ -1,4 +1,4 @@
----
+
 id: CAP-ACCOUNT
 title: Account opening
 description: An advisor submits a new-account application. The system validates it, including a minimum applicant age of 18. Operations reviews and approves it, which opens the account and creates the client. Users can list, filter and open applications.
