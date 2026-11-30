@@ -29,6 +29,7 @@ const trenton = { line1: '1 State Street', city: 'Trenton', state: 'NJ', postalC
 const now = '2026-11-23T15:00:00.000Z';
 const advisor = DEMO_USERS.ADVISOR;
 const principal = DEMO_USERS.SUPERVISING_PRINCIPAL;
+const taxOps = DEMO_USERS.TAX_OPERATIONS;
 
 describe('address validation', () => {
   it('accepts a US address and upper-cases the state', () => {
@@ -103,12 +104,17 @@ describe('approveAddressChange', () => {
   });
 
   it('makes the new address effective when the Supervising Principal approves', () => {
-    const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const step = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(step.change.status).toBe('PENDING_TAX_OPS_APPROVAL');
+    expect(step.client.effectiveAddress).toEqual(client.effectiveAddress);
+    const result = approveAddressChange(step.client, step.change, { actor: taxOps, now });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
+      'Approved',
+      'Sent for Tax Operations approval',
       'Approved',
       'Address effective',
     ]);
@@ -125,8 +131,19 @@ describe('approveAddressChange', () => {
       actor: principal,
       now,
     });
+    const done = approveAddressChange(approved.client, approved.change, { actor: taxOps, now });
+    expect(() => approveAddressChange(done.client, done.change, { actor: taxOps, now })).toThrow(
+      /not waiting/,
+    );
+  });
+
+  it('rejects Tax Operations approval by the Supervising Principal approver', () => {
+    const step = approveAddressChange(pending.client, pending.change, { actor: principal, now });
     expect(() =>
-      approveAddressChange(approved.client, approved.change, { actor: principal, now }),
-    ).toThrow(/not waiting/);
+      approveAddressChange(step.client, step.change, {
+        actor: { name: principal.name, role: 'TAX_OPERATIONS' },
+        now,
+      }),
+    ).toThrow(/someone else/);
   });
 });

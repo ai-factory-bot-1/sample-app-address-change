@@ -201,9 +201,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs Supervising Principal approval, then Tax Operations approval.'
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. This change needs Supervising Principal approval followed by Tax Operations approval before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (
@@ -255,7 +255,8 @@ function approverLabel(change: AddressChange): string {
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
+  const principalDone = change.status !== 'PENDING_PRINCIPAL_APPROVAL';
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
@@ -263,8 +264,23 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   if (change.changesState) {
     steps.push({
       label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      caption: principalDone
+        ? approvals[0]?.actor
+        : canApprove
+          ? 'Needs you'
+          : 'Waiting for approval',
+      state: principalDone ? 'done' : 'current',
+    });
+    steps.push({
+      label: 'Tax Operations approval',
+      caption: !waiting
+        ? approvals[1]?.actor
+        : !principalDone
+          ? 'After principal approval'
+          : canApprove
+            ? 'Needs you'
+            : 'Waiting for approval',
+      state: !waiting ? 'done' : principalDone ? 'current' : 'upcoming',
     });
   }
   steps.push({
