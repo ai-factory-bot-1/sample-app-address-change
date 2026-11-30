@@ -1,34 +1,41 @@
 ---
 id: CAP-ROLES
 title: Acting-as role selection
-description: "There is no login. A picker in the top bar sets who the user acts as: Advisor, Supervising Principal or Operations. The choice sets which actions the screens offer. The browser remembers it, and the server checks the role on each protected action."
+description: "There is no login. A picker in the top bar sets who the user acts as: Advisor, Supervising Principal or Operations. The browser remembers the choice, the screens offer or lock actions to match it, and the server checks the role on each protected write."
 sources:
   - server/api.ts
+  - src/components/Avatar.tsx
+  - src/components/Field.tsx
   - src/components/Shell.tsx
+  - src/domain/errors.ts
   - src/domain/roles.ts
+  - src/domain/validation.ts
   - src/session.tsx
 behaviors:
   - id: CAP-ROLES-B01
     description: 'The system shows an "Acting as" picker in the top bar with three choices: Advisor, Supervising Principal and Operations.'
     criteria:
-      - given: The app is open on any page
+      - given: Any page is open
         when: The user looks at the top bar
-        then: A select labelled "Acting as" is shown, with the options Advisor, Supervising Principal and Operations.
-      - given: The picker shows the current role
+        then: A select labelled "Acting as" is shown. Its options are Advisor, Supervising Principal and Operations, in that order, and the current role is selected.
+      - given: The picker is shown
         when: The user chooses another option
-        then: The picker shows the new role and the page switches to it without a reload.
+        then: The current role changes straight away and the screens re-render for the new role.
     evidence:
       code:
         - path: src/components/Shell.tsx
           symbols:
             - Shell
+        - path: src/components/Field.tsx
+          symbols:
+            - Select
         - path: src/domain/roles.ts
           symbols:
             - ROLE_LABELS
         - path: src/session.tsx
           symbols:
-            - useSession
             - ActorProvider
+            - useSession
       tests:
         - path: src/App.test.tsx
           name: sends a move to another state for approval, then applies it once approved
@@ -38,12 +45,12 @@ behaviors:
   - id: CAP-ROLES-B02
     description: The system starts as Advisor when no valid role is saved in the browser.
     criteria:
-      - given: The browser has no saved role
+      - given: Nothing is saved under the role key in the browser's local storage
         when: The app loads
-        then: The role is Advisor and the picker shows Advisor.
-      - given: The browser has a saved value that is not Advisor, Supervising Principal or Operations
+        then: The picker shows Advisor and the current user is Alex Morgan (Advisor).
+      - given: The saved value is not a known role key
         when: The app loads
-        then: The role is Advisor.
+        then: The app starts as Advisor.
     evidence:
       code:
         - path: src/session.tsx
@@ -54,16 +61,18 @@ behaviors:
       tests:
         - path: src/App.test.tsx
           name: lets an advisor submit a new application
+        - path: src/App.test.tsx
+          name: shows field errors from the server
     provenance: inferred
   - id: CAP-ROLES-B03
     description: The system remembers the chosen role in the browser and restores it on the next visit.
     criteria:
-      - given: The user is acting as Operations
-        when: The user picks Supervising Principal
-        then: The value SUPERVISING_PRINCIPAL is saved in local storage under the key "advisor-workstation.role".
+      - given: The user picks Operations in the top bar
+        when: The choice is made
+        then: The role is written to local storage under the key "advisor-workstation.role".
       - given: A valid role is saved in local storage
-        when: The user reloads the app
-        then: The app starts with that role and the picker shows it.
+        when: The user reloads or returns to the app
+        then: The app starts as the saved role.
     evidence:
       code:
         - path: src/session.tsx
@@ -71,7 +80,6 @@ behaviors:
             - ActorProvider
             - initialRole
             - STORAGE_KEY
-            - SessionContext
       tests: []
     provenance: inferred
   - id: CAP-ROLES-B04
@@ -79,42 +87,56 @@ behaviors:
     criteria:
       - given: The role is Advisor
         when: The top bar renders
-        then: It shows the user Alex Morgan with the initials mark "AM".
+        then: It shows the user Alex Morgan with the initials "AM".
       - given: The role is Supervising Principal or Operations
         when: The top bar renders
-        then: It shows Priya Shah or Sam Rivera, with the initials mark for that name.
+        then: It shows Priya Shah ("PS") or Sam Rivera ("SR").
+      - given: The user chip is shown
+        when: A screen reader reads the page
+        then: The initials mark is hidden from it and the name is read as text.
     evidence:
       code:
         - path: src/domain/roles.ts
           symbols:
             - DEMO_USERS
-        - path: src/session.tsx
+        - path: src/components/Avatar.tsx
           symbols:
-            - ActorProvider
+            - Avatar
+            - initials
         - path: src/components/Shell.tsx
           symbols:
             - Shell
+        - path: src/session.tsx
+          symbols:
+            - ActorProvider
       tests: []
     provenance: inferred
   - id: CAP-ROLES-B05
     description: The system gives every screen the current user (name and role), so the screens offer or lock actions to match the role.
     criteria:
-      - given: The user acts as Advisor and has requested a move to another state
-        when: The user switches to Supervising Principal
-        then: The approve action for the pending address change is offered, with no reload.
-      - given: The user acts as Operations on a submitted application
-        when: The page shows the application
-        then: The "Approve and open account" button is offered.
-      - given: The user is not in the role an action needs
-        when: The screen shows that action
-        then: It shows a locked message that tells the user to switch role in the top bar.
+      - given: The role is Advisor on a client page with no pending change
+        when: The page renders
+        then: The address-change form is offered.
+      - given: A change is waiting and the role is Supervising Principal
+        when: The user opens the client page
+        then: The change card shows the "Approve address change" button.
+      - given: An application is waiting and the role is Operations
+        when: The user opens the application page
+        then: The "Approve and open account" button is shown.
+      - given: The role is not the approver
+        when: The user opens the same pages
+        then: The approve actions are replaced by a locked note that says to switch role in the top bar.
+      - given: The role is changed in the picker
+        when: The user stays on the same page
+        then: The offered or locked actions update without a reload.
     evidence:
       code:
         - path: src/session.tsx
           symbols:
-            - useSession
             - SessionContext
             - ActorProvider
+            - useSession
+            - Session
         - path: src/components/Shell.tsx
           symbols:
             - Shell
@@ -127,28 +149,36 @@ behaviors:
   - id: CAP-ROLES-B06
     description: The server rejects an action with 403 FORBIDDEN when the actor's role is not the one the action needs. The message reads "You need the <role> role to <action>."
     criteria:
-      - given: An Advisor sends a request to approve an address change
-        when: The server handles it
-        then: It answers 403.
-      - given: A Supervising Principal sends an address change
-        when: The server handles it
-        then: It answers 403 and does not check the address first.
-      - given: An Advisor tries to approve an account application
-        when: The domain function runs
-        then: It throws "You need the Operations role to approve an account application."
-      - given: A non-Advisor tries to propose an address change
-        when: The domain function runs
-        then: It throws "You need the Advisor role to propose an address change."
+      - given: An address change is pending
+        when: An Advisor posts to approve it
+        then: The response is 403 and nothing changes.
+      - given: The actor is a Supervising Principal
+        when: They post an address change with an invalid body
+        then: The response is 403, not 400, because the role is checked before the address is validated.
+      - given: The actor is not Operations
+        when: They approve an account application
+        then: The domain throws "You need the Operations role to approve an account application."
+      - given: The actor is not an Advisor
+        when: They propose an address change
+        then: The domain throws "You need the Advisor role to propose an address change."
+      - given: The actor is not a Supervising Principal
+        when: They approve an address change
+        then: The domain throws "You need the Supervising Principal role to approve an address change."
     evidence:
       code:
         - path: src/domain/roles.ts
           symbols:
             - requireRole
             - ROLE_LABELS
+        - path: src/domain/errors.ts
+          symbols:
+            - DomainError
+            - DomainErrorCode
         - path: server/api.ts
           symbols:
             - createApi
             - STATUS
+            - errorResponse
       tests:
         - path: server/api.test.ts
           name: rejects an approval from the wrong role with 403
@@ -164,12 +194,15 @@ behaviors:
   - id: CAP-ROLES-B07
     description: "The server validates the actor that comes with each write request: a name of 1 to 80 characters and one of the three known roles."
     criteria:
-      - given: A POST body has no actor, or an actor with an unknown role or an empty name
-        when: The server handles it
-        then: It answers 400 VALIDATION with the message "Check the highlighted fields."
-      - given: A POST body has a valid actor
-        when: The server handles it
-        then: It reads the actor and checks the role the action needs.
+      - given: A write request has no actor, an empty or blank name, or a name over 80 characters
+        when: The server reads the actor
+        then: It answers 400 VALIDATION with the message "Check the highlighted fields." and per-field messages.
+      - given: A write request has an actor with an unknown role
+        when: The server reads the actor
+        then: It answers 400 VALIDATION.
+      - given: The actor name has leading or trailing spaces
+        when: The server reads the actor
+        then: The name is trimmed before it is used.
     evidence:
       code:
         - path: server/api.ts
@@ -178,6 +211,10 @@ behaviors:
             - actorBodySchema
             - readActor
             - parse
+            - createApi
+        - path: src/domain/validation.ts
+          symbols:
+            - toFieldErrors
         - path: src/domain/roles.ts
           symbols:
             - ROLE_LABELS
@@ -186,9 +223,9 @@ behaviors:
   - id: CAP-ROLES-B08
     description: The browser fails fast if a component reads the session outside the role provider.
     criteria:
-      - given: A component calls useSession with no ActorProvider above it
+      - given: A component calls useSession outside ActorProvider
         when: It renders
-        then: It throws the error "useSession must be used inside ActorProvider".
+        then: 'An error is thrown: "useSession must be used inside ActorProvider".'
     evidence:
       code:
         - path: src/session.tsx
@@ -201,83 +238,88 @@ behaviors:
 
 # Acting-as role selection
 
-There is no login. A picker in the top bar sets who the user acts as: Advisor, Supervising Principal or Operations. The choice sets which actions the screens offer. The browser remembers it, and the server checks the role on each protected action.
+There is no login. A picker in the top bar sets who the user acts as: Advisor, Supervising Principal or Operations. The browser remembers the choice, the screens offer or lock actions to match it, and the server checks the role on each protected write.
 
 ## Purpose
 
-Demo users pick a role to try each part of the approval flows: advisors request, Supervising Principals and Operations approve. The role replaces a login.
+Demo users (advisors, supervising principals, operations staff) switch role to try each step of the address-change and account-opening flows. The server enforces the role on each write, so a screen that offers an action the role may not take still gets a rejection.
 
 ## Behaviors
 
 ### CAP-ROLES-B01: The system shows an "Acting as" picker in the top bar with three choices: Advisor, Supervising Principal and Operations.
 
-- **Given** The app is open on any page, **when** The user looks at the top bar, **then** A select labelled "Acting as" is shown, with the options Advisor, Supervising Principal and Operations..
-- **Given** The picker shows the current role, **when** The user chooses another option, **then** The picker shows the new role and the page switches to it without a reload..
+- **Given** Any page is open, **when** The user looks at the top bar, **then** A select labelled "Acting as" is shown. Its options are Advisor, Supervising Principal and Operations, in that order, and the current role is selected..
+- **Given** The picker is shown, **when** The user chooses another option, **then** The current role changes straight away and the screens re-render for the new role..
 
-Code: `src/components/Shell.tsx` (`Shell`), `src/domain/roles.ts` (`ROLE_LABELS`), `src/session.tsx` (`useSession`, `ActorProvider`)
+Code: `src/components/Shell.tsx` (`Shell`), `src/components/Field.tsx` (`Select`), `src/domain/roles.ts` (`ROLE_LABELS`), `src/session.tsx` (`ActorProvider`, `useSession`)
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"; `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
 
 ### CAP-ROLES-B02: The system starts as Advisor when no valid role is saved in the browser.
 
-- **Given** The browser has no saved role, **when** The app loads, **then** The role is Advisor and the picker shows Advisor..
-- **Given** The browser has a saved value that is not Advisor, Supervising Principal or Operations, **when** The app loads, **then** The role is Advisor..
+- **Given** Nothing is saved under the role key in the browser's local storage, **when** The app loads, **then** The picker shows Advisor and the current user is Alex Morgan (Advisor)..
+- **Given** The saved value is not a known role key, **when** The app loads, **then** The app starts as Advisor..
 
 Code: `src/session.tsx` (`initialRole`, `ActorProvider`, `STORAGE_KEY`)
 
-Tests: `src/App.test.tsx`: "lets an advisor submit a new application"
+Tests: `src/App.test.tsx`: "lets an advisor submit a new application"; `src/App.test.tsx`: "shows field errors from the server"
 
 ### CAP-ROLES-B03: The system remembers the chosen role in the browser and restores it on the next visit.
 
-- **Given** The user is acting as Operations, **when** The user picks Supervising Principal, **then** The value SUPERVISING_PRINCIPAL is saved in local storage under the key "advisor-workstation.role"..
-- **Given** A valid role is saved in local storage, **when** The user reloads the app, **then** The app starts with that role and the picker shows it..
+- **Given** The user picks Operations in the top bar, **when** The choice is made, **then** The role is written to local storage under the key "advisor-workstation.role"..
+- **Given** A valid role is saved in local storage, **when** The user reloads or returns to the app, **then** The app starts as the saved role..
 
-Code: `src/session.tsx` (`ActorProvider`, `initialRole`, `STORAGE_KEY`, `SessionContext`)
+Code: `src/session.tsx` (`ActorProvider`, `initialRole`, `STORAGE_KEY`)
 
 Tests: none yet
 
 ### CAP-ROLES-B04: Each role maps to one fixed demo user, and the top bar shows that user's name and initials.
 
-- **Given** The role is Advisor, **when** The top bar renders, **then** It shows the user Alex Morgan with the initials mark "AM"..
-- **Given** The role is Supervising Principal or Operations, **when** The top bar renders, **then** It shows Priya Shah or Sam Rivera, with the initials mark for that name..
+- **Given** The role is Advisor, **when** The top bar renders, **then** It shows the user Alex Morgan with the initials "AM"..
+- **Given** The role is Supervising Principal or Operations, **when** The top bar renders, **then** It shows Priya Shah ("PS") or Sam Rivera ("SR")..
+- **Given** The user chip is shown, **when** A screen reader reads the page, **then** The initials mark is hidden from it and the name is read as text..
 
-Code: `src/domain/roles.ts` (`DEMO_USERS`), `src/session.tsx` (`ActorProvider`), `src/components/Shell.tsx` (`Shell`)
+Code: `src/domain/roles.ts` (`DEMO_USERS`), `src/components/Avatar.tsx` (`Avatar`, `initials`), `src/components/Shell.tsx` (`Shell`), `src/session.tsx` (`ActorProvider`)
 
 Tests: none yet
 
 ### CAP-ROLES-B05: The system gives every screen the current user (name and role), so the screens offer or lock actions to match the role.
 
-- **Given** The user acts as Advisor and has requested a move to another state, **when** The user switches to Supervising Principal, **then** The approve action for the pending address change is offered, with no reload..
-- **Given** The user acts as Operations on a submitted application, **when** The page shows the application, **then** The "Approve and open account" button is offered..
-- **Given** The user is not in the role an action needs, **when** The screen shows that action, **then** It shows a locked message that tells the user to switch role in the top bar..
+- **Given** The role is Advisor on a client page with no pending change, **when** The page renders, **then** The address-change form is offered..
+- **Given** A change is waiting and the role is Supervising Principal, **when** The user opens the client page, **then** The change card shows the "Approve address change" button..
+- **Given** An application is waiting and the role is Operations, **when** The user opens the application page, **then** The "Approve and open account" button is shown..
+- **Given** The role is not the approver, **when** The user opens the same pages, **then** The approve actions are replaced by a locked note that says to switch role in the top bar..
+- **Given** The role is changed in the picker, **when** The user stays on the same page, **then** The offered or locked actions update without a reload..
 
-Code: `src/session.tsx` (`useSession`, `SessionContext`, `ActorProvider`), `src/components/Shell.tsx` (`Shell`)
+Code: `src/session.tsx` (`SessionContext`, `ActorProvider`, `useSession`, `Session`), `src/components/Shell.tsx` (`Shell`)
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"; `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
 
 ### CAP-ROLES-B06: The server rejects an action with 403 FORBIDDEN when the actor's role is not the one the action needs. The message reads "You need the <role> role to <action>."
 
-- **Given** An Advisor sends a request to approve an address change, **when** The server handles it, **then** It answers 403..
-- **Given** A Supervising Principal sends an address change, **when** The server handles it, **then** It answers 403 and does not check the address first..
-- **Given** An Advisor tries to approve an account application, **when** The domain function runs, **then** It throws "You need the Operations role to approve an account application.".
-- **Given** A non-Advisor tries to propose an address change, **when** The domain function runs, **then** It throws "You need the Advisor role to propose an address change.".
+- **Given** An address change is pending, **when** An Advisor posts to approve it, **then** The response is 403 and nothing changes..
+- **Given** The actor is a Supervising Principal, **when** They post an address change with an invalid body, **then** The response is 403, not 400, because the role is checked before the address is validated..
+- **Given** The actor is not Operations, **when** They approve an account application, **then** The domain throws "You need the Operations role to approve an account application.".
+- **Given** The actor is not an Advisor, **when** They propose an address change, **then** The domain throws "You need the Advisor role to propose an address change.".
+- **Given** The actor is not a Supervising Principal, **when** They approve an address change, **then** The domain throws "You need the Supervising Principal role to approve an address change.".
 
-Code: `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`), `server/api.ts` (`createApi`, `STATUS`)
+Code: `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`), `src/domain/errors.ts` (`DomainError`, `DomainErrorCode`), `server/api.ts` (`createApi`, `STATUS`, `errorResponse`)
 
 Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `server/api.test.ts`: "checks the role before validating the address (403, not 400)"; `src/domain/accountOpening.test.ts`: "only lets Operations approve"; `src/domain/address.test.ts`: "only lets an Advisor propose a change"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"
 
 ### CAP-ROLES-B07: The server validates the actor that comes with each write request: a name of 1 to 80 characters and one of the three known roles.
 
-- **Given** A POST body has no actor, or an actor with an unknown role or an empty name, **when** The server handles it, **then** It answers 400 VALIDATION with the message "Check the highlighted fields.".
-- **Given** A POST body has a valid actor, **when** The server handles it, **then** It reads the actor and checks the role the action needs..
+- **Given** A write request has no actor, an empty or blank name, or a name over 80 characters, **when** The server reads the actor, **then** It answers 400 VALIDATION with the message "Check the highlighted fields." and per-field messages..
+- **Given** A write request has an actor with an unknown role, **when** The server reads the actor, **then** It answers 400 VALIDATION..
+- **Given** The actor name has leading or trailing spaces, **when** The server reads the actor, **then** The name is trimmed before it is used..
 
-Code: `server/api.ts` (`actorSchema`, `actorBodySchema`, `readActor`, `parse`), `src/domain/roles.ts` (`ROLE_LABELS`)
+Code: `server/api.ts` (`actorSchema`, `actorBodySchema`, `readActor`, `parse`, `createApi`), `src/domain/validation.ts` (`toFieldErrors`), `src/domain/roles.ts` (`ROLE_LABELS`)
 
 Tests: none yet
 
 ### CAP-ROLES-B08: The browser fails fast if a component reads the session outside the role provider.
 
-- **Given** A component calls useSession with no ActorProvider above it, **when** It renders, **then** It throws the error "useSession must be used inside ActorProvider"..
+- **Given** A component calls useSession outside ActorProvider, **when** It renders, **then** An error is thrown: "useSession must be used inside ActorProvider"..
 
 Code: `src/session.tsx` (`useSession`, `SessionContext`)
 
@@ -285,45 +327,57 @@ Tests: none yet
 
 ## Business rules
 
-- There are exactly three roles: Advisor (ADVISOR), Supervising Principal (SUPERVISING_PRINCIPAL) and Operations (OPERATIONS).
-- Each role has one demo user: Alex Morgan (Advisor), Priya Shah (Supervising Principal), Sam Rivera (Operations).
+- There are exactly three roles: Advisor, Supervising Principal and Operations. Each has one fixed demo user: Alex Morgan, Priya Shah and Sam Rivera.
 - The default role is Advisor.
-- The role is stored in local storage under "advisor-workstation.role" and is read once, when the provider mounts.
-- The role decides which actions a screen offers. The server enforces the role per action with requireRole.
-- The role names shown to users come from ROLE_LABELS and also appear in error messages.
+- Role checks use exact equality between the actor's role and the one role the action needs. There is no role hierarchy.
+- The 403 message is built as "You need the <role label> role to <action>."
+- Proposing an address change and submitting an account application need Advisor. Approving an address change needs Supervising Principal. Approving an account application needs Operations.
+- The API maps domain error codes to HTTP status: VALIDATION 400, FORBIDDEN 403, NOT_FOUND 404, CONFLICT 409. Any other error gives 500 INTERNAL with a generic message.
+- Pages ask the domain who may act and do not compare roles themselves. The one exception is a direct role check in the address form, which locks it unless the role is Advisor.
+- Read endpoints (GET) do not check the role.
 
 ## Workflows
 
 ### Switch role and act
 
-1. The user opens the app. The role is the saved one, or Advisor.
+1. The user opens the app. It starts as the saved role, or as Advisor if none is saved.
 2. The user picks another role in the "Acting as" select in the top bar.
-3. The session saves the role to local storage and the user chip shows the new name.
-4. The screens show the actions that role may take and lock the others.
-5. The user takes an action, and the browser sends the user's name and role in the request body as actor.
-6. The server checks the role. It answers 403 if the role is wrong.
+3. The role is saved in the browser and the user chip shows that demo user's name and initials.
+4. Screens re-render: actions for that role are offered, others show a locked note.
+5. The user takes an action. The browser sends the demo user as `actor` in the POST body.
+6. The server checks the actor's role. If it is wrong, it answers 403 and the screen shows the message.
 
 ## API
 
-None identified.
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/api/clients/:id/address-changes` | Needs `actor` in the body. Requires the Advisor role, checked before the address is validated. |
+| POST | `/api/address-changes/:id/approve` | Needs `actor` in the body. Requires the Supervising Principal role. A wrong role gets 403. |
+| POST | `/api/applications` | Needs `actor` in the body. Requires the Advisor role, checked before the application is validated. |
+| POST | `/api/applications/:id/approve` | Needs `actor` in the body. Requires the Operations role. A wrong role gets 403. |
 
 ## Security
 
-- There is no authentication. The browser sends the actor (name and role) in the POST body, and the server trusts it. The role picker is a demo control, not an access control.
-- The server checks the role on every protected write. The Advisor role is needed to propose an address change and submit an application. The Supervising Principal role is needed to approve an address change. The Operations role is needed to approve an application.
-- The server checks the role before it validates the input, so a wrong role gets 403 rather than 400.
-- Reads (GET) need no actor and are open to every role.
+- There is no authentication. The actor (name and role) is sent by the browser in the request body and the server trusts it. Anyone who can call the API can claim any role.
+- Role is enforced on the server for the four write endpoints through requireRole or the domain functions. Hiding or locking buttons in the screens is a convenience only.
+- The actor is validated with Zod: a trimmed name of 1 to 80 characters and a known role.
+- The role is kept in the browser's local storage, which the user can edit.
+- Error responses for non-domain errors return a generic message and log the details on the server.
 
 ## Known issues
 
-- Anyone can send any actor in a request, so the server enforces roles only as a demo guard and cannot tell who the caller really is.
-- initialRole uses the `in` operator on DEMO_USERS, so a saved value such as "toString" passes the check but is not a real role. TODO-VERIFY: whether this breaks the app.
-- The audit history records the actor name from the request body, and the server does not check that the name matches the role's demo user.
-- No test covers saving or restoring the role in local storage. src/test/setup.ts only clears local storage after each test.
+- TODO-VERIFY: initialRole checks the saved value with `stored in DEMO_USERS`, which also matches inherited object keys such as "constructor". A saved value like that would give an undefined user. Not confirmed by a test.
+- The actor name sent by the browser is not checked against the role. A request can pair any name with any role, and the name is written into the history entries.
+- No test covers remembering the role in local storage, the default role, the actor validation, or the useSession error.
+- The approve-address-change route reads the actor and loads the change before the role is checked, so an unknown change ID gives 404 even for the wrong role.
 
 ## Sources
 
 - `server/api.ts`
+- `src/components/Avatar.tsx`
+- `src/components/Field.tsx`
 - `src/components/Shell.tsx`
+- `src/domain/errors.ts`
 - `src/domain/roles.ts`
+- `src/domain/validation.ts`
 - `src/session.tsx`
