@@ -15,6 +15,7 @@ import { useToast } from '../components/Toast.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import {
   approverRole,
+  awaitsFirstApproval,
   canApproveAddressChange,
   changesState,
   formatAddress,
@@ -261,10 +262,10 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
-    const firstDone = change.status !== 'PENDING_PRINCIPAL_APPROVAL';
+    const firstDone = !awaitsFirstApproval(change);
     const approvals = change.history.filter((event) => event.action === 'Approved');
     steps.push({
-      label: 'Principal approval',
+      label: 'Supervising Principal approval',
       caption: firstDone ? approvals[0]?.actor : canApprove ? 'Needs you' : 'Waiting for approval',
       state: firstDone ? 'done' : 'current',
     });
@@ -384,7 +385,7 @@ function AddressChangeCard({
               <div>
                 <p className="approval-title">Approve this change?</p>
                 <p className="body-sm">
-                  {change.status === 'PENDING_PRINCIPAL_APPROVAL'
+                  {awaitsFirstApproval(change)
                     ? 'Tax Operations must also approve before the new address takes effect.'
                     : 'The new address takes effect as soon as you approve.'}
                 </p>

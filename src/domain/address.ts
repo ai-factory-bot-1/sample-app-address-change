@@ -51,9 +51,19 @@ export function approverRole(change: AddressChange): Role | undefined {
   return APPROVER_FOR_STATUS[change.status];
 }
 
+/** True when `actor` is the one who can approve a change in this status. */
+export function canApproveStatus(status: AddressChangeStatus, actor: Actor): boolean {
+  return APPROVER_FOR_STATUS[status] === actor.role;
+}
+
 /** True when `actor` is the one who can approve this change now. */
 export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
-  return approverRole(change) === actor.role;
+  return canApproveStatus(change.status, actor);
+}
+
+/** True while the change still waits for its first (Supervising Principal) approval. */
+export function awaitsFirstApproval(change: AddressChange): boolean {
+  return change.status === 'PENDING_PRINCIPAL_APPROVAL';
 }
 
 /** True when two addresses are the same once case and spacing are ignored. */
