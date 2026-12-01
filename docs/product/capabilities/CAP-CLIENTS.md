@@ -8,12 +8,13 @@ sources:
   - src/api/contract.ts
   - src/api/useResource.ts
   - src/components/Avatar.tsx
-  - src/components/History.tsx
   - src/components/ListToolbar.tsx
+  - src/components/Notice.tsx
   - src/components/PageState.tsx
   - src/components/StatusBadge.tsx
   - src/components/Summary.tsx
   - src/components/openRow.ts
+  - src/domain/accountOpening.ts
   - src/domain/address.ts
   - src/domain/types.ts
   - src/format.ts
@@ -21,35 +22,32 @@ sources:
   - src/pages/ClientsPage.tsx
 behaviors:
   - id: CAP-CLIENTS-B01
-    description: The system lists all clients through the API, and marks a client with the status of its address change that is waiting for approval.
+    description: The system lists all clients through the API. A client that has an address change waiting for approval carries that change's status as pendingChangeStatus.
     criteria:
-      - given: A client has an address change in PENDING_PRINCIPAL_APPROVAL
+      - given: A client has an address change with status PENDING_PRINCIPAL_APPROVAL
         when: A caller requests GET /api/clients
-        then: That client's entry has pendingChangeStatus 'PENDING_PRINCIPAL_APPROVAL'.
-      - given: A client has no address change waiting for approval, for example after a same-state change
+        then: The response is 200 and that client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL.
+      - given: A client has no address change waiting for approval, for example after a same-state change that took effect at once
         when: A caller requests GET /api/clients
-        then: That client's entry has no pendingChangeStatus.
+        then: That client has no pendingChangeStatus.
       - given: The data file does not exist yet and several requests arrive together
-        when: The list endpoints are called
-        then: All of them return status 200.
+        when: The requests call the list routes
+        then: All of them answer 200.
     evidence:
       code:
         - path: server/api.ts
           symbols:
             - createApi
-            - ApiResponse
+        - path: src/domain/address.ts
+          symbols:
+            - isPending
         - path: src/api/contract.ts
           symbols:
-            - ClientsResponse
             - ClientSummary
+            - ClientsResponse
         - path: src/api/client.ts
           symbols:
             - api
-        - path: src/domain/types.ts
-          symbols:
-            - Client
-            - AddressChangeStatus
-            - Db
       tests:
         - path: server/api.test.ts
           name: holds a New Jersey to New York move until the Supervising Principal approves
@@ -59,26 +57,25 @@ behaviors:
           name: creates the data file once when the first requests arrive together
     provenance: inferred
   - id: CAP-CLIENTS-B02
-    description: The client list page shows a summary strip with the number of clients, the number of address changes to approve, and the number of clients with no open change.
+    description: The client list page shows a summary strip with the number of clients (and how many states they are in), the number of address changes to approve, and the number of clients with no open change.
     criteria:
-      - given: The clients have loaded
-        when: The Clients page is shown
-        then: The strip shows 'Clients' with a note 'In N state(s)' that counts the distinct states of the current addresses.
-      - given: Some clients have a pending change
-        when: The Clients page is shown
-        then: "'Address changes to approve' shows the count. Its note is 'Waiting for you' for the Supervising Principal and 'With the Supervising Principal' for other roles. The count is drawn as needing a person only while it is above zero."
-      - given: No client has a pending change
-        when: The Clients page is shown
-        then: The note reads 'Nothing is waiting' and 'No open changes' equals the number of clients.
-      - given: One or more changes are pending
-        when: The Clients page is shown
-        then: The subtitle says how many address changes need approval and that the current address stays in effect until then. Otherwise it reads 'Open a client to view or change their mailing address.'
+      - given: The clients have loaded and two clients have a pending change
+        when: The user opens the client list
+        then: The strip shows Clients with the total and 'In N states', Address changes to approve with 2, and No open changes with the total minus 2.
+      - given: No change is waiting
+        when: The user opens the client list
+        then: The approval figure is 0 with the note 'Nothing is waiting' and it is not drawn as needing a person.
+      - given: A change is waiting and the user acts as Supervising Principal
+        when: The user views the strip
+        then: The approval note reads 'Waiting for you'. For other roles it reads 'With the Supervising Principal'.
+      - given: A change is waiting
+        when: The page header renders
+        then: The subtitle says how many address changes need approval and that the current address stays in effect until then. Otherwise it says 'Open a client to view or change their mailing address.'
     evidence:
       code:
         - path: src/pages/ClientsPage.tsx
           symbols:
             - ClientsPage
-            - loadClients
         - path: src/components/Summary.tsx
           symbols:
             - Summary
@@ -86,17 +83,17 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B03
-    description: The client list is a table with the client name and email, client ID, account number and type, mailing address, and the status of the open address change.
+    description: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
     criteria:
-      - given: Clients exist
-        when: The Clients page is shown
-        then: Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, the street line, and 'city, state ZIP'.
+      - given: Clients are loaded
+        when: The table renders
+        then: Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron.
       - given: A client has a pending change
-        when: The row is shown
-        then: The row is marked as needing a person and the last column shows an 'Awaiting approval' badge.
+        when: The row renders
+        then: The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge.
       - given: A client has no pending change
-        when: The row is shown
-        then: The last column shows 'None open'.
+        when: The row renders
+        then: The Address change column shows 'None open'.
     evidence:
       code:
         - path: src/pages/ClientsPage.tsx
@@ -109,76 +106,92 @@ behaviors:
           symbols:
             - StatusBadge
             - BADGES
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - ACCOUNT_TYPE_LABELS
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B04
-    description: The user can filter the client list by typing a search and by switching to only the clients that need approval.
+    description: The user filters the client list with a search box and an All / To approve switch. Both only narrow the rows already loaded in the page.
     criteria:
-      - given: The list is loaded
-        when: The user types words into 'Filter clients'
-        then: Only clients where every word appears (case-insensitive) in the name, client ID, account number, email or formatted address are shown.
-      - given: The list is filtered
-        when: The toolbar summary is shown
-        then: It reads 'X of Y clients'. Otherwise it reads 'N client(s)'.
-      - given: Some clients have pending changes
-        when: The user presses 'To approve'
-        then: Only clients with a pending change are shown. The button shows the pending count and 'All' undoes it.
-      - given: A search text is entered
-        when: The user presses 'Clear search'
-        then: The text is cleared and the search box gets focus.
-      - given: The filter matches no client
-        when: The list is shown
-        then: A 'No clients match' empty state appears (or 'Nothing to approve' when only the switch is on), with a 'Show all clients' button that resets the search and the switch and focuses the search box.
+      - given: The client list is shown
+        when: The user types words in 'Filter clients'
+        then: Only clients whose name, client ID, account number, email or formatted address contain every word (case-insensitive) stay in the table.
+      - given: The user turns on 'To approve'
+        when: The list re-renders
+        then: Only clients with a pendingChangeStatus are shown. The button shows the pending count when it is above zero.
+      - given: A filter is active
+        when: The toolbar renders
+        then: The count reads 'X of Y clients'. With no filter it reads 'N client(s)'.
+      - given: The search box has text
+        when: The user clicks 'Clear search'
+        then: The text is cleared and focus returns to the search box.
+      - given: A filter matches no client
+        when: The list renders
+        then: An empty state appears ('Nothing to approve' if only the switch is on, else 'No clients match') with a 'Show all clients' button that clears both filters and focuses the search box.
     evidence:
       code:
+        - path: src/pages/ClientsPage.tsx
+          symbols:
+            - ClientsPage
         - path: src/components/ListToolbar.tsx
           symbols:
             - ListToolbar
             - matchesQuery
-        - path: src/pages/ClientsPage.tsx
-          symbols:
-            - ClientsPage
         - path: src/components/PageState.tsx
           symbols:
             - EmptyState
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B05
-    description: The client list shows a loading placeholder, an error notice, or an empty state when there is nothing to show.
+    description: The client list shows a loading placeholder while loading, an error notice if loading fails, and an empty state when there are no clients.
     criteria:
-      - given: The list request has not finished
-        when: The Clients page is shown
-        then: A placeholder with the label 'Loading clients' appears.
+      - given: The list request is in progress
+        when: The page renders
+        then: A placeholder with the status label 'Loading clients' is shown.
       - given: The list request fails
-        when: The Clients page is shown
+        when: The page renders
         then: An error notice shows the error message.
-      - given: There are no clients
-        when: The Clients page is shown
-        then: The 'No clients yet' empty state says a client appears once Operations approves an application. Only an Advisor sees a 'Start new application' button.
+      - given: There are no clients and the user acts as Advisor
+        when: The page renders
+        then: The empty state 'No clients yet' offers a 'Start new application' link.
+      - given: There are no clients and the user is not an Advisor
+        when: The page renders
+        then: The empty state 'No clients yet' appears without the link.
     evidence:
       code:
         - path: src/pages/ClientsPage.tsx
           symbols:
             - ClientsPage
+            - loadClients
         - path: src/components/PageState.tsx
           symbols:
             - ListLoading
             - EmptyState
+        - path: src/components/Notice.tsx
+          symbols:
+            - Notice
         - path: src/api/useResource.ts
           symbols:
             - useResource
-            - ResourceState
+        - path: src/api/client.ts
+          symbols:
+            - ApiError
+            - api
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B06
     description: The user opens a client from the list by clicking the name link or anywhere on the row.
     criteria:
-      - given: The list is shown
-        when: The user clicks a plain area of a row
-        then: The app goes to /clients/<id>.
-      - given: The user holds Cmd, Ctrl, Shift or Alt, uses a non-primary button, has text selected, or clicks a link, button, input, select, textarea or label
-        when: The click happens on a row
-        then: The row does not navigate by itself, and the control or browser handles the click.
+      - given: The client table is shown
+        when: The user clicks a row outside any link or control
+        then: The app navigates to /clients/{id}.
+      - given: The user holds Cmd, Ctrl, Shift or Alt, uses a non-primary button, or has text selected
+        when: The user clicks the row
+        then: The row does not navigate.
+      - given: The user clicks the name link
+        when: The click happens
+        then: The link handles it and goes to /clients/{id}.
     evidence:
       code:
         - path: src/components/openRow.ts
@@ -193,22 +206,21 @@ behaviors:
   - id: CAP-CLIENTS-B07
     description: The system returns one client with their address changes, newest first, through the API, and answers 404 when the client does not exist.
     criteria:
-      - given: A client has address changes
-        when: A caller requests GET /api/clients/:id
-        then: The response has the client and addressChanges for that client in reverse order of creation.
-      - given: The client ID does not exist
+      - given: A client exists
+        when: A caller requests GET /api/clients/{id}
+        then: The response is 200 with client and addressChanges, newest first.
+      - given: No client has the ID
         when: A caller requests GET /api/clients/C-9999
-        then: The response is status 404 with code NOT_FOUND and the message 'Client not found.'
-      - given: A client was created by approving an application
+        then: The response is 404 with error code NOT_FOUND.
+      - given: A client was just created by approving an application
         when: A caller requests GET /api/clients/C-1005
-        then: The response is status 200.
+        then: The response is 200.
     evidence:
       code:
         - path: server/api.ts
           symbols:
             - createApi
             - clientView
-            - errorResponse
             - STATUS
         - path: src/api/contract.ts
           symbols:
@@ -222,19 +234,22 @@ behaviors:
         - path: server/api.test.ts
           name: returns 404 for an unknown client
         - path: server/api.test.ts
-          name: returns field errors for an invalid address and saves nothing
+          name: holds a New Jersey to New York move until the Supervising Principal approves
         - path: server/api.test.ts
           name: submits an application and opens the account on Operations approval
     provenance: inferred
   - id: CAP-CLIENTS-B08
-    description: The client page shows a profile header with the avatar, name, client ID, account number, account type, email and the date the client was opened.
+    description: The client page shows a profile header with the avatar, name, client ID, account number, account type, email and the date the client was opened ('Client since').
     criteria:
-      - given: A client exists
-        when: The user opens /clients/<id>
-        then: The page shows a breadcrumb 'Clients / <name>', the name as the heading, and the facts Client ID, Account, Account type label, Email and 'Client since' as a medium-style date.
-      - given: The client was opened by an approved application
-        when: The user follows 'View client C-1005' from the application
-        then: The client page shows the address from the application.
+      - given: A client loads
+        when: The page renders
+        then: The header shows the avatar, the name as the page heading, and Client ID, Account, Account type label, Email and Client since.
+      - given: A client has an openedAt timestamp
+        when: The page renders
+        then: "'Client since' shows it as a medium date in the viewer's time zone."
+      - given: The path is /clients/{id}
+        when: The page renders
+        then: A breadcrumb links back to Clients.
     evidence:
       code:
         - path: src/pages/ClientPage.tsx
@@ -243,13 +258,15 @@ behaviors:
         - path: src/components/Avatar.tsx
           symbols:
             - Avatar
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - ACCOUNT_TYPE_LABELS
         - path: src/format.ts
           symbols:
             - formatDate
-            - formatDateTime
-        - path: src/api/useResource.ts
+        - path: src/domain/types.ts
           symbols:
-            - useResource
+            - Client
       tests:
         - path: src/App.test.tsx
           name: lets Operations approve a submitted application and adds the client
@@ -257,15 +274,15 @@ behaviors:
   - id: CAP-CLIENTS-B09
     description: The client page shows the current mailing address in a card, and a note when an address change is waiting for approval.
     criteria:
-      - given: A client has an address
-        when: The page loads
-        then: The 'Mailing address' card shows the address as 'street, city, state ZIP' (test id effective-address).
+      - given: A client loads
+        when: The page renders
+        then: The Mailing address card shows the effective address as 'street, city, state ZIP' (element with test id effective-address).
       - given: The client has a pending change
-        when: The page is shown
-        then: The card says change <id> is waiting for approval and that the address stays in effect until then, and the address does not change.
-      - given: A pending change is approved
-        when: The page updates
-        then: The card shows the new address.
+        when: The page renders
+        then: A note says 'Change {id} is waiting for approval. This address stays in effect until then.' and the shown address is still the old one.
+      - given: The client has no pending change
+        when: The page renders
+        then: No waiting note is shown.
     evidence:
       code:
         - path: src/pages/ClientPage.tsx
@@ -278,28 +295,27 @@ behaviors:
       tests:
         - path: src/App.test.tsx
           name: sends a move to another state for approval, then applies it once approved
+        - path: src/App.test.tsx
+          name: lets Operations approve a submitted application and adds the client
     provenance: inferred
   - id: CAP-CLIENTS-B10
     description: The client page lists the client's address changes, newest first, each as a card with its status, steps, old and new address, flagged tax documents and history.
     criteria:
       - given: The client has address changes
-        when: The page is shown
-        then: The 'Address changes' section shows a count and one article named 'Address change <id>' per change, in the order the API returns them.
-      - given: A change
-        when: Its card is shown
-        then: It shows the title ('Move to another state' or 'Same-state change'), who requested it and when, a status badge ('Awaiting approval' or 'Effective'), the 'Was' and 'New' addresses, and a History timeline of its audit events.
-      - given: A change moves the client to another state
-        when: Its card is shown
-        then: It lists the tax documents that may be affected (for example 'State tax residency certification') and has a 'Principal approval' step.
-      - given: A change stays in the same state
-        when: Its card is shown
-        then: It has no approval step, and the 'In effect' step says 'No approval needed'.
-      - given: A change is waiting
-        when: The card is shown
-        then: The card is marked as needing a person. The approval step is the current step.
+        when: The page renders
+        then: The 'Address changes' section shows a count and one article named 'Address change {id}' per change, newest first.
+      - given: A change is a move to another state and waiting
+        when: Its card renders
+        then: The title is 'Move to another state', the badge is 'Awaiting approval', the Principal approval step is current, and the tax documents that may be affected are listed.
+      - given: A change is a same-state change
+        when: Its card renders
+        then: The title is 'Same-state change', there is no approval step, and 'In effect' reads 'No approval needed'.
+      - given: A change is stored
+        when: Its card renders
+        then: It shows Was and New addresses, who requested it and when, and the audit history oldest first with the actor and role (System for system events).
       - given: The client has no address changes
-        when: The page is shown
-        then: The empty state 'No address changes yet' appears.
+        when: The page renders
+        then: The empty state 'No address changes yet' is shown.
     evidence:
       code:
         - path: src/pages/ClientPage.tsx
@@ -308,23 +324,24 @@ behaviors:
             - AddressChangeCard
             - changeSteps
             - approverLabel
-        - path: src/components/History.tsx
-          symbols:
-            - History
         - path: src/components/StatusBadge.tsx
           symbols:
             - StatusBadge
-            - BADGES
         - path: src/components/PageState.tsx
           symbols:
             - EmptyState
-        - path: src/format.ts
+        - path: src/domain/address.ts
           symbols:
-            - formatDateTime
+            - isPending
+            - approverRole
+            - formatAddress
         - path: src/domain/types.ts
           symbols:
             - AddressChange
             - AuditEvent
+        - path: src/format.ts
+          symbols:
+            - formatDateTime
       tests:
         - path: src/App.test.tsx
           name: sends a move to another state for approval, then applies it once approved
@@ -332,15 +349,15 @@ behaviors:
   - id: CAP-CLIENTS-B11
     description: The client page shows a loading placeholder while it loads, and an error with a way back when the client cannot be loaded.
     criteria:
-      - given: The request is in progress
-        when: The user opens a client page
-        then: A placeholder with the label 'Loading client…' appears.
-      - given: The client ID does not exist or the request fails
-        when: The page tries to load
-        then: An error notice shows the server message and a 'Back to clients' link goes to /clients.
+      - given: The client request is in progress
+        when: The page renders
+        then: A placeholder with the status label 'Loading client…' is shown.
+      - given: The client does not exist or the request fails
+        when: The page renders
+        then: An error notice shows the message and a 'Back to clients' link to /clients.
       - given: The user moves from one client page to another
-        when: The new client ID is used
-        then: The old data is not shown and the page loads again for the new ID.
+        when: The ID changes
+        then: The old data is dropped and the loading placeholder shows until the new client loads.
     evidence:
       code:
         - path: src/pages/ClientPage.tsx
@@ -353,10 +370,9 @@ behaviors:
         - path: src/api/useResource.ts
           symbols:
             - useResource
-        - path: src/api/client.ts
+        - path: src/components/Notice.tsx
           symbols:
-            - api
-            - ApiError
+            - Notice
       tests: []
     provenance: inferred
 ---
@@ -367,67 +383,69 @@ Users browse clients, filter them, and see which have an address change waiting 
 
 ## Purpose
 
-Advisors, Supervising Principals and Operations use it to find a client and check their mailing address. It also shows which clients have an address change waiting for approval, and the audit history of past changes. Proposing and approving address changes belong to CAP-ADDRESS.
+Advisors, Supervising Principals and Operations use it to find a client and see their current mailing address. It also shows which clients have an address change waiting for approval and how each past change went.
 
 ## Behaviors
 
-### CAP-CLIENTS-B01: The system lists all clients through the API, and marks a client with the status of its address change that is waiting for approval.
+### CAP-CLIENTS-B01: The system lists all clients through the API. A client that has an address change waiting for approval carries that change's status as pendingChangeStatus.
 
-- **Given** A client has an address change in PENDING_PRINCIPAL_APPROVAL, **when** A caller requests GET /api/clients, **then** That client's entry has pendingChangeStatus 'PENDING_PRINCIPAL_APPROVAL'..
-- **Given** A client has no address change waiting for approval, for example after a same-state change, **when** A caller requests GET /api/clients, **then** That client's entry has no pendingChangeStatus..
-- **Given** The data file does not exist yet and several requests arrive together, **when** The list endpoints are called, **then** All of them return status 200..
+- **Given** A client has an address change with status PENDING_PRINCIPAL_APPROVAL, **when** A caller requests GET /api/clients, **then** The response is 200 and that client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL..
+- **Given** A client has no address change waiting for approval, for example after a same-state change that took effect at once, **when** A caller requests GET /api/clients, **then** That client has no pendingChangeStatus..
+- **Given** The data file does not exist yet and several requests arrive together, **when** The requests call the list routes, **then** All of them answer 200..
 
-Code: `server/api.ts` (`createApi`, `ApiResponse`), `src/api/contract.ts` (`ClientsResponse`, `ClientSummary`), `src/api/client.ts` (`api`), `src/domain/types.ts` (`Client`, `AddressChangeStatus`, `Db`)
+Code: `server/api.ts` (`createApi`), `src/domain/address.ts` (`isPending`), `src/api/contract.ts` (`ClientSummary`, `ClientsResponse`), `src/api/client.ts` (`api`)
 
 Tests: `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `server/api.test.ts`: "makes a same-state change effective at once and leaves nothing pending"; `server/api.test.ts`: "creates the data file once when the first requests arrive together"
 
-### CAP-CLIENTS-B02: The client list page shows a summary strip with the number of clients, the number of address changes to approve, and the number of clients with no open change.
+### CAP-CLIENTS-B02: The client list page shows a summary strip with the number of clients (and how many states they are in), the number of address changes to approve, and the number of clients with no open change.
 
-- **Given** The clients have loaded, **when** The Clients page is shown, **then** The strip shows 'Clients' with a note 'In N state(s)' that counts the distinct states of the current addresses..
-- **Given** Some clients have a pending change, **when** The Clients page is shown, **then** 'Address changes to approve' shows the count. Its note is 'Waiting for you' for the Supervising Principal and 'With the Supervising Principal' for other roles. The count is drawn as needing a person only while it is above zero..
-- **Given** No client has a pending change, **when** The Clients page is shown, **then** The note reads 'Nothing is waiting' and 'No open changes' equals the number of clients..
-- **Given** One or more changes are pending, **when** The Clients page is shown, **then** The subtitle says how many address changes need approval and that the current address stays in effect until then. Otherwise it reads 'Open a client to view or change their mailing address.'.
+- **Given** The clients have loaded and two clients have a pending change, **when** The user opens the client list, **then** The strip shows Clients with the total and 'In N states', Address changes to approve with 2, and No open changes with the total minus 2..
+- **Given** No change is waiting, **when** The user opens the client list, **then** The approval figure is 0 with the note 'Nothing is waiting' and it is not drawn as needing a person..
+- **Given** A change is waiting and the user acts as Supervising Principal, **when** The user views the strip, **then** The approval note reads 'Waiting for you'. For other roles it reads 'With the Supervising Principal'..
+- **Given** A change is waiting, **when** The page header renders, **then** The subtitle says how many address changes need approval and that the current address stays in effect until then. Otherwise it says 'Open a client to view or change their mailing address.'.
 
-Code: `src/pages/ClientsPage.tsx` (`ClientsPage`, `loadClients`), `src/components/Summary.tsx` (`Summary`, `SummaryItem`)
-
-Tests: none yet
-
-### CAP-CLIENTS-B03: The client list is a table with the client name and email, client ID, account number and type, mailing address, and the status of the open address change.
-
-- **Given** Clients exist, **when** The Clients page is shown, **then** Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, the street line, and 'city, state ZIP'..
-- **Given** A client has a pending change, **when** The row is shown, **then** The row is marked as needing a person and the last column shows an 'Awaiting approval' badge..
-- **Given** A client has no pending change, **when** The row is shown, **then** The last column shows 'None open'..
-
-Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`)
+Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Summary.tsx` (`Summary`, `SummaryItem`)
 
 Tests: none yet
 
-### CAP-CLIENTS-B04: The user can filter the client list by typing a search and by switching to only the clients that need approval.
+### CAP-CLIENTS-B03: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
 
-- **Given** The list is loaded, **when** The user types words into 'Filter clients', **then** Only clients where every word appears (case-insensitive) in the name, client ID, account number, email or formatted address are shown..
-- **Given** The list is filtered, **when** The toolbar summary is shown, **then** It reads 'X of Y clients'. Otherwise it reads 'N client(s)'..
-- **Given** Some clients have pending changes, **when** The user presses 'To approve', **then** Only clients with a pending change are shown. The button shows the pending count and 'All' undoes it..
-- **Given** A search text is entered, **when** The user presses 'Clear search', **then** The text is cleared and the search box gets focus..
-- **Given** The filter matches no client, **when** The list is shown, **then** A 'No clients match' empty state appears (or 'Nothing to approve' when only the switch is on), with a 'Show all clients' button that resets the search and the switch and focuses the search box..
+- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron..
+- **Given** A client has a pending change, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge..
+- **Given** A client has no pending change, **when** The row renders, **then** The Address change column shows 'None open'..
 
-Code: `src/components/ListToolbar.tsx` (`ListToolbar`, `matchesQuery`), `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/PageState.tsx` (`EmptyState`)
+Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
 
 Tests: none yet
 
-### CAP-CLIENTS-B05: The client list shows a loading placeholder, an error notice, or an empty state when there is nothing to show.
+### CAP-CLIENTS-B04: The user filters the client list with a search box and an All / To approve switch. Both only narrow the rows already loaded in the page.
 
-- **Given** The list request has not finished, **when** The Clients page is shown, **then** A placeholder with the label 'Loading clients' appears..
-- **Given** The list request fails, **when** The Clients page is shown, **then** An error notice shows the error message..
-- **Given** There are no clients, **when** The Clients page is shown, **then** The 'No clients yet' empty state says a client appears once Operations approves an application. Only an Advisor sees a 'Start new application' button..
+- **Given** The client list is shown, **when** The user types words in 'Filter clients', **then** Only clients whose name, client ID, account number, email or formatted address contain every word (case-insensitive) stay in the table..
+- **Given** The user turns on 'To approve', **when** The list re-renders, **then** Only clients with a pendingChangeStatus are shown. The button shows the pending count when it is above zero..
+- **Given** A filter is active, **when** The toolbar renders, **then** The count reads 'X of Y clients'. With no filter it reads 'N client(s)'..
+- **Given** The search box has text, **when** The user clicks 'Clear search', **then** The text is cleared and focus returns to the search box..
+- **Given** A filter matches no client, **when** The list renders, **then** An empty state appears ('Nothing to approve' if only the switch is on, else 'No clients match') with a 'Show all clients' button that clears both filters and focuses the search box..
 
-Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/PageState.tsx` (`ListLoading`, `EmptyState`), `src/api/useResource.ts` (`useResource`, `ResourceState`)
+Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/ListToolbar.tsx` (`ListToolbar`, `matchesQuery`), `src/components/PageState.tsx` (`EmptyState`)
+
+Tests: none yet
+
+### CAP-CLIENTS-B05: The client list shows a loading placeholder while loading, an error notice if loading fails, and an empty state when there are no clients.
+
+- **Given** The list request is in progress, **when** The page renders, **then** A placeholder with the status label 'Loading clients' is shown..
+- **Given** The list request fails, **when** The page renders, **then** An error notice shows the error message..
+- **Given** There are no clients and the user acts as Advisor, **when** The page renders, **then** The empty state 'No clients yet' offers a 'Start new application' link..
+- **Given** There are no clients and the user is not an Advisor, **when** The page renders, **then** The empty state 'No clients yet' appears without the link..
+
+Code: `src/pages/ClientsPage.tsx` (`ClientsPage`, `loadClients`), `src/components/PageState.tsx` (`ListLoading`, `EmptyState`), `src/components/Notice.tsx` (`Notice`), `src/api/useResource.ts` (`useResource`), `src/api/client.ts` (`ApiError`, `api`)
 
 Tests: none yet
 
 ### CAP-CLIENTS-B06: The user opens a client from the list by clicking the name link or anywhere on the row.
 
-- **Given** The list is shown, **when** The user clicks a plain area of a row, **then** The app goes to /clients/<id>..
-- **Given** The user holds Cmd, Ctrl, Shift or Alt, uses a non-primary button, has text selected, or clicks a link, button, input, select, textarea or label, **when** The click happens on a row, **then** The row does not navigate by itself, and the control or browser handles the click..
+- **Given** The client table is shown, **when** The user clicks a row outside any link or control, **then** The app navigates to /clients/{id}..
+- **Given** The user holds Cmd, Ctrl, Shift or Alt, uses a non-primary button, or has text selected, **when** The user clicks the row, **then** The row does not navigate..
+- **Given** The user clicks the name link, **when** The click happens, **then** The link handles it and goes to /clients/{id}..
 
 Code: `src/components/openRow.ts` (`openRow`, `INTERACTIVE`), `src/pages/ClientsPage.tsx` (`ClientsPage`)
 
@@ -435,103 +453,106 @@ Tests: none yet
 
 ### CAP-CLIENTS-B07: The system returns one client with their address changes, newest first, through the API, and answers 404 when the client does not exist.
 
-- **Given** A client has address changes, **when** A caller requests GET /api/clients/:id, **then** The response has the client and addressChanges for that client in reverse order of creation..
-- **Given** The client ID does not exist, **when** A caller requests GET /api/clients/C-9999, **then** The response is status 404 with code NOT_FOUND and the message 'Client not found.'.
-- **Given** A client was created by approving an application, **when** A caller requests GET /api/clients/C-1005, **then** The response is status 200..
+- **Given** A client exists, **when** A caller requests GET /api/clients/{id}, **then** The response is 200 with client and addressChanges, newest first..
+- **Given** No client has the ID, **when** A caller requests GET /api/clients/C-9999, **then** The response is 404 with error code NOT_FOUND..
+- **Given** A client was just created by approving an application, **when** A caller requests GET /api/clients/C-1005, **then** The response is 200..
 
-Code: `server/api.ts` (`createApi`, `clientView`, `errorResponse`, `STATUS`), `src/api/contract.ts` (`ClientView`, `ApiErrorBody`), `src/api/client.ts` (`api`, `ApiError`)
+Code: `server/api.ts` (`createApi`, `clientView`, `STATUS`), `src/api/contract.ts` (`ClientView`, `ApiErrorBody`), `src/api/client.ts` (`api`, `ApiError`)
 
-Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.test.ts`: "returns field errors for an invalid address and saves nothing"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"
+Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"
 
-### CAP-CLIENTS-B08: The client page shows a profile header with the avatar, name, client ID, account number, account type, email and the date the client was opened.
+### CAP-CLIENTS-B08: The client page shows a profile header with the avatar, name, client ID, account number, account type, email and the date the client was opened ('Client since').
 
-- **Given** A client exists, **when** The user opens /clients/<id>, **then** The page shows a breadcrumb 'Clients / <name>', the name as the heading, and the facts Client ID, Account, Account type label, Email and 'Client since' as a medium-style date..
-- **Given** The client was opened by an approved application, **when** The user follows 'View client C-1005' from the application, **then** The client page shows the address from the application..
+- **Given** A client loads, **when** The page renders, **then** The header shows the avatar, the name as the page heading, and Client ID, Account, Account type label, Email and Client since..
+- **Given** A client has an openedAt timestamp, **when** The page renders, **then** 'Client since' shows it as a medium date in the viewer's time zone..
+- **Given** The path is /clients/{id}, **when** The page renders, **then** A breadcrumb links back to Clients..
 
-Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/components/Avatar.tsx` (`Avatar`), `src/format.ts` (`formatDate`, `formatDateTime`), `src/api/useResource.ts` (`useResource`)
+Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/components/Avatar.tsx` (`Avatar`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`), `src/format.ts` (`formatDate`), `src/domain/types.ts` (`Client`)
 
 Tests: `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
 
 ### CAP-CLIENTS-B09: The client page shows the current mailing address in a card, and a note when an address change is waiting for approval.
 
-- **Given** A client has an address, **when** The page loads, **then** The 'Mailing address' card shows the address as 'street, city, state ZIP' (test id effective-address)..
-- **Given** The client has a pending change, **when** The page is shown, **then** The card says change <id> is waiting for approval and that the address stays in effect until then, and the address does not change..
-- **Given** A pending change is approved, **when** The page updates, **then** The card shows the new address..
+- **Given** A client loads, **when** The page renders, **then** The Mailing address card shows the effective address as 'street, city, state ZIP' (element with test id effective-address)..
+- **Given** The client has a pending change, **when** The page renders, **then** A note says 'Change {id} is waiting for approval. This address stays in effect until then.' and the shown address is still the old one..
+- **Given** The client has no pending change, **when** The page renders, **then** No waiting note is shown..
 
 Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/domain/address.ts` (`formatAddress`, `isPending`)
 
-Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
+Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"; `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
 
 ### CAP-CLIENTS-B10: The client page lists the client's address changes, newest first, each as a card with its status, steps, old and new address, flagged tax documents and history.
 
-- **Given** The client has address changes, **when** The page is shown, **then** The 'Address changes' section shows a count and one article named 'Address change <id>' per change, in the order the API returns them..
-- **Given** A change, **when** Its card is shown, **then** It shows the title ('Move to another state' or 'Same-state change'), who requested it and when, a status badge ('Awaiting approval' or 'Effective'), the 'Was' and 'New' addresses, and a History timeline of its audit events..
-- **Given** A change moves the client to another state, **when** Its card is shown, **then** It lists the tax documents that may be affected (for example 'State tax residency certification') and has a 'Principal approval' step..
-- **Given** A change stays in the same state, **when** Its card is shown, **then** It has no approval step, and the 'In effect' step says 'No approval needed'..
-- **Given** A change is waiting, **when** The card is shown, **then** The card is marked as needing a person. The approval step is the current step..
-- **Given** The client has no address changes, **when** The page is shown, **then** The empty state 'No address changes yet' appears..
+- **Given** The client has address changes, **when** The page renders, **then** The 'Address changes' section shows a count and one article named 'Address change {id}' per change, newest first..
+- **Given** A change is a move to another state and waiting, **when** Its card renders, **then** The title is 'Move to another state', the badge is 'Awaiting approval', the Principal approval step is current, and the tax documents that may be affected are listed..
+- **Given** A change is a same-state change, **when** Its card renders, **then** The title is 'Same-state change', there is no approval step, and 'In effect' reads 'No approval needed'..
+- **Given** A change is stored, **when** Its card renders, **then** It shows Was and New addresses, who requested it and when, and the audit history oldest first with the actor and role (System for system events)..
+- **Given** The client has no address changes, **when** The page renders, **then** The empty state 'No address changes yet' is shown..
 
-Code: `src/pages/ClientPage.tsx` (`ClientPage`, `AddressChangeCard`, `changeSteps`, `approverLabel`), `src/components/History.tsx` (`History`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/components/PageState.tsx` (`EmptyState`), `src/format.ts` (`formatDateTime`), `src/domain/types.ts` (`AddressChange`, `AuditEvent`)
+Code: `src/pages/ClientPage.tsx` (`ClientPage`, `AddressChangeCard`, `changeSteps`, `approverLabel`), `src/components/StatusBadge.tsx` (`StatusBadge`), `src/components/PageState.tsx` (`EmptyState`), `src/domain/address.ts` (`isPending`, `approverRole`, `formatAddress`), `src/domain/types.ts` (`AddressChange`, `AuditEvent`), `src/format.ts` (`formatDateTime`)
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
 ### CAP-CLIENTS-B11: The client page shows a loading placeholder while it loads, and an error with a way back when the client cannot be loaded.
 
-- **Given** The request is in progress, **when** The user opens a client page, **then** A placeholder with the label 'Loading client…' appears..
-- **Given** The client ID does not exist or the request fails, **when** The page tries to load, **then** An error notice shows the server message and a 'Back to clients' link goes to /clients..
-- **Given** The user moves from one client page to another, **when** The new client ID is used, **then** The old data is not shown and the page loads again for the new ID..
+- **Given** The client request is in progress, **when** The page renders, **then** A placeholder with the status label 'Loading client…' is shown..
+- **Given** The client does not exist or the request fails, **when** The page renders, **then** An error notice shows the message and a 'Back to clients' link to /clients..
+- **Given** The user moves from one client page to another, **when** The ID changes, **then** The old data is dropped and the loading placeholder shows until the new client loads..
 
-Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/components/PageState.tsx` (`PageLoading`, `PageError`), `src/api/useResource.ts` (`useResource`), `src/api/client.ts` (`api`, `ApiError`)
+Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/components/PageState.tsx` (`PageLoading`, `PageError`), `src/api/useResource.ts` (`useResource`), `src/components/Notice.tsx` (`Notice`)
 
 Tests: none yet
 
 ## Business rules
 
-- A client's pendingChangeStatus is set only while an address change is not EFFECTIVE (isPending). A client has at most one such change, because a second change is refused (see CAP-ADDRESS).
-- The client list keeps the order of the data file and has no sorting.
-- A client's address changes are returned newest first.
-- The list search matches when every word of the query appears in the joined text of the name, client ID, account number, email and formatted address, ignoring case.
-- Filtering only narrows the rows already loaded in the browser. No server-side search is used.
-- The 'Address changes to approve' figure counts clients with pendingChangeStatus. 'No open changes' is the number of clients minus that figure.
-- The Supervising Principal sees 'Waiting for you' on pending changes. Other roles see 'With the Supervising Principal'.
-- The effective mailing address is the one stored on the client. A pending change does not alter it until approved.
-- The orange 'needs a person' style marks pending rows, pending cards and the pending count when above zero.
+- A client counts as having a waiting change when it has an address change whose status is not EFFECTIVE (isPending). Today that status is PENDING_PRINCIPAL_APPROVAL.
+- pendingChangeStatus is added to the list only for clients with a pending change.
+- Address changes in a client view are returned newest first.
+- List filtering is client-side. Every word typed must appear in the row's text, ignoring case.
+- The 'No open changes' count is the number of clients minus the number with a pending change.
+- The 'In N states' note counts distinct states across the clients' effective addresses.
+- The 'To approve' count and row highlight (orange) mean a person needs to act. Orange shows only when the count is above zero.
+- The page shows account type labels from ACCOUNT_TYPE_LABELS (Individual brokerage, Traditional IRA, Roth IRA).
 
 ## Workflows
 
-### Find a client and open the profile
+### Find and open a client
 
-1. Open Clients from the sidebar (the root path / also shows it).
-2. Read the summary strip for how many address changes await approval.
-3. Type in 'Filter clients' or press 'To approve' to narrow the list.
-4. Click the name or the row to open /clients/<id>.
-5. Read the profile, the mailing address and the address change cards.
+1. The user opens /clients (or /).
+2. The page loads the list and shows the summary strip and the table.
+3. The user types a search or turns on 'To approve' to narrow the rows.
+4. The user clicks the name or the row.
+5. The client page loads the client and their address changes.
 
-### Check what is waiting for approval
+### Read a client's address history
 
-1. Open Clients.
-2. Press 'To approve' to see only clients with an 'Awaiting approval' badge.
-3. Open a client.
-4. Read the pending note on the mailing address card and the card for the pending change, including its flagged documents.
+1. The user opens /clients/{id}.
+2. The profile header and the current mailing address show.
+3. If a change is waiting, a note says the address stays in effect until approval.
+4. The user reads the change cards, newest first, for status, steps, addresses, flagged documents and history.
 
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/clients` | Lists clients. Each has pendingChangeStatus when an address change is waiting for approval. |
-| GET | `/api/clients/:id` | Returns one client and their address changes, newest first. Returns 404 NOT_FOUND if the client does not exist. |
+| GET | `/api/clients` | Lists clients. Each carries pendingChangeStatus when an address change awaits approval. |
+| GET | `/api/clients/:id` | Returns one client and their address changes, newest first. Answers 404 NOT_FOUND for an unknown ID. |
 
 ## Security
 
-- The two read endpoints check no role and no actor. Anyone who can reach the server can read all clients, their emails, account numbers and addresses.
-- There is no login. The acting role comes from the top-bar picker and only affects what the UI shows.
+- There is no login. The acting role is chosen in the top bar, and the two read routes do not check a role, so anyone who can reach the server can read all clients.
+- Client IDs in the path are matched with [\w-]+ and URL-encoded by the browser client.
+- Responses from the API plugin are sent with cache-control no-store.
+- Unexpected server errors return a generic 500 message and are not shown to the user in detail.
 
 ## Known issues
 
-- TODO-VERIFY: The list endpoints have no pagination, and the browser filters all rows. This may be slow with many clients.
-- GET /api/clients/:id uses the pattern [\w-]+. IDs with other characters return the generic 404 'No such API route.' instead of 'Client not found.'
-- The History component uses the array index as the React key. Events are append-only, so this is probably harmless.
-- Unexpected server errors return 500 INTERNAL. The client page shows the message only as a generic error notice with no retry.
+- The client list has no pagination. It loads and filters every client in the browser.
+- ClientsPage compares actor.role to 'SUPERVISING_PRINCIPAL' directly to choose the 'Waiting for you' note. AGENTS.md says pages should ask the domain who may act.
+- ClientPage shows any load failure (404 or other) with the server's message and the same 'Back to clients' link. It does not tell them apart.
+- The History component keys events by array index. This is fine because history is append-only.
+- TODO-VERIFY: the seed data (seed/db.json) is not in the files given, so the exact seed clients and their states could not be checked.
+- The client page also holds the address-change form and the approval button. They belong to CAP-ADDRESS and are not described here.
 
 ## Sources
 
@@ -540,12 +561,13 @@ Tests: none yet
 - `src/api/contract.ts`
 - `src/api/useResource.ts`
 - `src/components/Avatar.tsx`
-- `src/components/History.tsx`
 - `src/components/ListToolbar.tsx`
+- `src/components/Notice.tsx`
 - `src/components/PageState.tsx`
 - `src/components/StatusBadge.tsx`
 - `src/components/Summary.tsx`
 - `src/components/openRow.ts`
+- `src/domain/accountOpening.ts`
 - `src/domain/address.ts`
 - `src/domain/types.ts`
 - `src/format.ts`

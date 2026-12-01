@@ -4,97 +4,117 @@ For agents and developers changing this codebase. Generated from the code; see [
 
 ## Summary
 
-Advisor Workstation is a small wealth-management web app for advisors and back-office staff, with sample data and no login. Advisors change a client's mailing address. A same-state change takes effect at once. A move to another state flags two tax documents and waits for Supervising Principal approval. Advisors also submit new-account applications, and Operations approves them. Approval opens the account and creates the client. Users pick their role in the top bar. There is a Cmd/Ctrl+K search over clients, applications and pages.
+Advisor Workstation is a small wealth-management web app for advisors, supervising principals and back-office Operations staff. Advisors change a client's mailing address. A same-state change is effective at once. A move to another state flags two tax documents and waits for Supervising Principal approval. Advisors also submit new-account applications, which Operations approves. Approval opens the account and creates the client. There is no login. The user picks a role in the top bar.
 
 ## Stack
 
-- TypeScript ~6.0.3 (strict), ES2022 modules
+- TypeScript ~6.0.3 (strict, ES2022, noUncheckedIndexedAccess)
 - React ^19.3.1 and react-dom ^19.3.1
-- Vite ^8.3.8 with @vitejs/plugin-react ^6.3.0 (dev, preview and build)
-- Zod ^4.6.7 for validation
+- Vite ^8.3.8 with @vitejs/plugin-react ^6.3.0 (one server for UI and API)
+- Zod ^4.6.7 (validation)
 - Vitest ^5.1.1, jsdom ^31.0.1, @testing-library/react ^16.3.3, @testing-library/user-event ^14.6.1, @testing-library/jest-dom ^8.0.0
 - ESLint ^10.15.0 with typescript-eslint ^8.73.0 (type-aware) and eslint-plugin-react-hooks ^7.1.1
 - Prettier ^3.10.1
-- @fontsource/ibm-plex-sans and ibm-plex-mono ^5.3.0
-- Node >=22.13.0
-- Storage: a single JSON file (data/db.json), created from seed/db.json
+- @fontsource/ibm-plex-sans and @fontsource/ibm-plex-mono ^5.3.0
+- Node >=22.13.0; data stored in a JSON file (no database)
 
 ## Architecture
 
-One Vite process serves both the UI and the JSON API on one port (default 5180, from PORT). server/apiPlugin.ts mounts the API under /api on the dev and preview servers. It checks that POST bodies are JSON and limits them to 100,000 bytes. The API is a plain function, createApi(store, clock), that maps (method, path, body) to (status, body) through a route table. It calls pure business rules in src/domain/. Data is kept by JsonStore: one JSON file, atomic temp-file-and-rename writes, and mutations queued one at a time. The browser is a React single-page app with a small custom router, using fetch through src/api/client.ts. Types in src/api/contract.ts and src/domain/types.ts are shared by server and browser. Tests run the API in-process: createTestApi builds a temp store, and fetchFor routes browser fetch calls to it.
+A single-page React app and a JSON HTTP API served by the same Vite server (dev and preview). server/apiPlugin.ts mounts the API under /api. createApi in server/api.ts is a plain function (method, path, JSON body) -> (status, JSON body) with a regex route table. It calls pure business rules in src/domain/, and JsonStore in server/store.ts persists the data. Data is one JSON file (data/db.json), created from seed/db.json on first use. Writes are atomic (temp file + rename) and run one at a time. The browser calls the API through src/api/client.ts, using the types in src/api/contract.ts. Pages load data with useResource and call domain helpers to decide who may act. The domain code and types are shared by the UI and the server.
 
 ## Modules
 
-- `src/domain/`: Pure business rules and the data model: address.ts, accountOpening.ts, roles.ts, errors.ts, validation.ts, types.ts
-- `server/api.ts`: createApi: HTTP route table, actor parsing, role checks, DomainError to status mapping
-- `server/apiPlugin.ts`: Vite plugin that serves /api, parses JSON and returns 413/415/400 for bad requests
+- `src/domain/`: Business rules as pure functions (no UI or I/O): address changes, account opening, roles, errors, types, validation
+- `src/domain/address.ts`: addressSchema, same-state vs state-change rules, propose and approve address change, approver helpers
+- `src/domain/accountOpening.ts`: applicationSchema, age 18+ check, submit and Operations approval, label maps
+- `src/domain/roles.ts`: ROLE_LABELS, DEMO_USERS, requireRole
+- `src/domain/types.ts`: Data model shared by UI and API (Client, AddressChange, AccountApplication, Db)
+- `src/domain/errors.ts`: DomainError with codes VALIDATION, FORBIDDEN, CONFLICT, NOT_FOUND
+- `src/domain/validation.ts`: toFieldErrors: Zod issues to one message per dotted field path
+- `server/api.ts`: createApi: routes, actor validation, DomainError to HTTP status mapping
+- `server/apiPlugin.ts`: Vite plugin that mounts the API: JSON body reading, 415 and 413 limits
 - `server/store.ts`: JsonStore: read, serialized atomic mutate, create-from-seed
-- `server/testing.ts`: createTestApi and fetchFor helpers for tests
-- `src/api/client.ts`: Browser API client (api object) and ApiError
-- `src/api/contract.ts`: Request and response types shared by server and browser
-- `src/api/useResource.ts`: Hook that loads data per key and lets a page replace it after a change
+- `server/testing.ts`: createTestApi and fetchFor helpers for API and UI tests
+- `src/api/`: Browser API client (client.ts, ApiError), response types (contract.ts), useResource hook
 - `src/pages/`: One file per screen: ClientsPage, ClientPage, ApplicationsPage, NewApplicationPage, ApplicationPage, NotFoundPage
-- `src/components/`: Shared UI: Shell, SearchPalette, ListToolbar, Field/Select/Checkbox, AddressFields, StatusBadge, Steps, History, Summary, Avatar, Notice, Toast, PageState, Icon, openRow
-- `src/session.tsx`: ActorProvider and useSession: current role, saved in localStorage
-- `src/router.tsx`: Client-side router: navigate, usePath, Link
-- `src/App.tsx`: Picks the page by URL, sets the document title, wraps providers
+- `src/components/`: Shared UI: Shell, SearchPalette, Field/Select/Checkbox, AddressFields, ListToolbar, StatusBadge, Steps, History, Summary, Avatar, Notice, Toast, PageState, openRow, Icon
+- `src/session.tsx`: ActorProvider and useSession: acting role kept in localStorage
+- `src/router.tsx`: Small client-side router (navigate, usePath, Link)
+- `src/App.tsx`: Root: picks the page for the URL, sets the tab title, wraps providers and Shell
 - `src/format.ts`: formatDate and formatDateTime
 - `src/styles/`: tokens.css (design tokens) and app.css (all classes)
-- `scripts/reset-data.mjs`: Copies seed/db.json to the data file (npm run reset)
+- `scripts/reset-data.mjs`: npm run reset: restores the data file from the seed
+- `vite.config.ts`: Vite config: PORT (default 5180) and DATA_FILE env, API plugin, Vitest setup
 
 ## Conventions
 
-- Make small edits to existing files. Don't reformat or move code without need.
-- Business rules go in src/domain/ as pure functions. Pages call the API, and the API calls the domain. Don't put rules in React components.
-- Ask the domain who may act (approverRole, canApproveAddressChange, isPending, isPendingApplication, canApproveApplication). Don't compare roles or statuses in pages.
-- Validate API input with Zod. Field errors use dotted paths such as applicant.address.postalCode.
-- Reuse Field, Select, Checkbox, describedBy from components/Field.tsx. Reusable schemas are addressSchema, emailSchema, phoneSchema.
-- To add a field: types.ts, then the Zod schema, the form, the detail screen, and seed/db.json if needed.
-- Keep IDs, labels and button names stable, because browser tests find controls by visible label.
+- Make small edits to existing files. Do not rewrite or reformat whole files.
+- Put business rules in src/domain/ as pure functions. Pages call the API, the API calls the domain. No rules in React components.
+- Ask the domain who may act (approverRole, canApproveAddressChange, isPending, isPendingApplication, canApproveApplication). Do not compare roles or statuses in pages.
+- Validate every API input with Zod. Field errors use dotted paths such as applicant.address.postalCode.
+- Add a new field in this order: types.ts, the Zod schema, the form, the detail or review screen, then seed/db.json if needed.
+- Reuse Field, Select, Checkbox and describedBy from components/Field.tsx.
+- Keep IDs, labels and button names stable: browser tests find controls by visible label.
 - Every audit-worthy action appends to the record's history. Never edit or remove past entries.
-- Use only tokens in tokens.css and classes in app.css. Orange (flag) means a person needs to act. Copy is second person and sentence case.
+- Use only the tokens in tokens.css and the classes in app.css. Orange (flag) means a person needs to act. Copy is second person and sentence case.
 - No new dependencies unless unavoidable.
-- TypeScript strict with noUncheckedIndexedAccess and verbatimModuleSyntax. Use type imports and .ts/.tsx import extensions.
-- ESLint: no-floating-promises, consistent-type-imports, and no-console except warn and error. Prettier formatting is checked.
+- Imports use .ts/.tsx extensions and `import type` (consistent-type-imports). Console output is limited to warn and error.
+- Tests sit next to the code: src/domain/*.test.ts, server/api.test.ts, src/App.test.tsx.
 
 ## Cross-cutting rules
 
-- Validation: Zod schemas (addressSchema, applicationSchema, actorSchema). toFieldErrors keeps the first message per dotted path. Failures become DomainError VALIDATION with fields. validateApplication also checks age 18+ alongside other field errors.
-- Errors: DomainError codes VALIDATION, FORBIDDEN, NOT_FOUND and CONFLICT map to 400, 403, 404 and 409. Other errors return 500 INTERNAL and are logged with console.error. Unknown routes return 404. apiPlugin also returns 415, 413 and 400 for bad request bodies. Error body shape: { error: { code, message, fields? } }.
-- Authorization: there is no login. The client sends actor { name, role } in each POST body, and requireRole enforces the role (ADVISOR for proposing a change and submitting an application, SUPERVISING_PRINCIPAL for approving a change, OPERATIONS for approving an application). The role check runs before field validation. Roles are not authenticated (the demo trusts the body).
-- Audit: records carry an append-only history of AuditEvent entries (actor, role or SYSTEM, action, detail).
-- IDs: sequential counters stored in the Db (AC-n, APP-n, C-n, WS-n), so tests and demos can rely on them.
-- Storage: JsonStore.mutate runs changes one at a time on a fresh copy and saves atomically. If the change throws, nothing is saved.
-- Responses use cache-control no-store.
-- Logging: no logging framework. The server logs unexpected errors with console.error.
-- Frontend state: React state and context. The role is kept in localStorage ('advisor-workstation.role'). The sidebar state is kept under 'advisor-workstation.sidebar'. useResource handles loading per key.
-- Toasts confirm actions and last 4500 ms. Notices show the state of a record on the page.
+- Validation: Zod schemas (addressSchema, applicationSchema, emailSchema, phoneSchema, actor schema in server/api.ts). toFieldErrors keeps the first message per path. The age check runs even when other fields fail.
+- Errors: DomainError maps to 400 VALIDATION, 403 FORBIDDEN, 404 NOT_FOUND, 409 CONFLICT. Unknown errors return 500 INTERNAL and are logged with console.error. Error body shape is { error: { code, message, fields? } }. The plugin also returns 415 for non-JSON POST bodies, 413 for bodies over 100,000 bytes, and 400 for invalid JSON.
+- Auth: there is no login. The client sends actor { name, role } in each POST body. The server checks the role with requireRole, before field validation for address-change proposals. Only Advisors propose address changes and submit applications. Only a Supervising Principal approves address changes. Only Operations approves applications.
+- Audit: records keep an append-only history of AuditEvent entries (actor, role or SYSTEM, action, detail, time).
+- IDs: sequential counters in the data file (AC-n, APP-n, C-n, WS-n), so tests can rely on them.
+- State: the acting role is stored in localStorage (advisor-workstation.role). The sidebar state is stored under advisor-workstation.sidebar. Page data is loaded per page with useResource. There is no global store.
+- Concurrency: JsonStore.mutate runs writes one at a time and saves nothing if the change throws.
+- Logging: none apart from console.error for unexpected API errors and a console.warn in the reset script.
+- API responses are sent with cache-control: no-store.
 
 ## Frontend
 
-React 19 single-page app with no UI framework. Entry is src/main.tsx. App renders ActorProvider, ToastProvider and Shell, then picks a page by URL: / and /clients (list), /clients/:id, /applications, /applications/new, /applications/:id, and otherwise a not-found page. Shell has a top bar (brand, search trigger, the 'Acting as' role select, user chip) and a collapsible sidebar. The sidebar becomes an icon rail at 1320px or narrower. Pages load data through api and useResource, and show skeleton, error and empty states. Forms show server field errors next to each field and focus the first error. Lists have a search box with an All / waiting switch and click-to-open rows. Styling uses the design tokens in tokens.css and the classes in app.css. Fonts are IBM Plex Sans and Mono.
+React 19 single page app with a small custom router (router.tsx) and no UI library. Routes: / and /clients (ClientsPage), /clients/:id (ClientPage), /applications (ApplicationsPage), /applications/new (NewApplicationPage), /applications/:id (ApplicationPage), anything else shows NotFoundPage. Shell gives a top bar (brand, search button with Cmd/Ctrl+K, 'Acting as' role select, user chip), a collapsible sidebar (an icon rail at 1320px wide or less) and the main area. SearchPalette is a dialog that searches pages, clients and applications. ToastProvider shows confirmations. Notice shows errors and status. List pages use Summary, ListToolbar (search and a waiting-only switch) and openRow. Forms use Field, AddressFields and useFocusFirstError, and show server field errors next to the fields. Styling is plain CSS (tokens.css, app.css) with IBM Plex fonts. The tab title is set per section.
 
 ## Run
 
 - `nvm use (Node >=22.13)`
 - `npm install`
-- `npm run dev  # UI + API on http://localhost:5180; set PORT or DATA_FILE to change`
-- `npm run preview  # serve the production build with the API`
-- `npm run reset  # restore data/db.json from seed/db.json`
+- `npm run dev (UI and API at http://localhost:5180; set PORT to change the port and DATA_FILE to use another data file)`
+- `npm run preview (serves the production build, UI and API)`
+- `npm run reset (restores data/db.json from seed/db.json)`
 
 ## Test, lint and build
 
-- `npm test  # vitest run (jsdom; src and server tests)`
-- `npm run lint  # eslint .`
-- `npm run typecheck  # tsc --noEmit`
-- `npm run format:check  # prettier --check .`
-- `npm run build  # tsc --noEmit && vite build`
-- `npm run check  # typecheck, lint, format:check, test and build`
+- `npm test (vitest run: domain, API and UI tests)`
+- `npm run typecheck (tsc --noEmit)`
+- `npm run lint (eslint .)`
+- `npm run format:check (prettier --check .)`
+- `npm run build (tsc --noEmit && vite build, output in dist/)`
+- `npm run check (typecheck, lint, format:check, test, build; must pass before finishing)`
 
 ## Data model
 
 ```mermaid
 erDiagram
+    Actor {
+        string name
+        Role role
+    }
+    Address {
+        string line1
+        string city
+        string_2_letter_US_code state
+        string_5_digits postalCode
+    }
+    AuditEvent {
+        string at
+        string actor
+        Role_SYSTEM role
+        string action
+        string detail
+    }
     Client {
         string id
         string name
@@ -103,12 +123,6 @@ erDiagram
         AccountType accountType
         Address effectiveAddress
         string openedAt
-    }
-    Address {
-        string line1
-        string city
-        string state
-        string postalCode
     }
     AddressChange {
         string id
@@ -122,37 +136,28 @@ erDiagram
         string requestedAt
         AuditEvent history
     }
-    AccountApplication {
-        string id
-        AccountApplicationStatus status
-        Applicant applicant
-        AccountType accountType
-        InvestmentObjective investmentObjective
-        RiskTolerance riskTolerance
-        string submittedBy
-        string submittedAt
-        string clientId
-        string accountNumber
-        AuditEvent history
-    }
     Applicant {
         string firstName
         string lastName
-        string dateOfBirth
+        string_YYYY_MM_DD dateOfBirth
         string email
         string phone
         Address address
     }
-    AuditEvent {
-        string at
-        string actor
-        Role_SYSTEM role
-        string action
-        string detail
+    AccountApplicationInput {
+        Applicant applicant
+        AccountType accountType
+        InvestmentObjective investmentObjective
+        RiskTolerance riskTolerance
     }
-    Actor {
-        string name
-        Role role
+    AccountApplication {
+        string id
+        AccountApplicationStatus status
+        string submittedBy
+        string submittedAt
+        string_optional clientId
+        string_optional accountNumber
+        AuditEvent history
     }
     Db {
         Client clients
@@ -161,36 +166,45 @@ erDiagram
         client_addressChange_application_account counters
     }
     ClientSummary {
-        AddressChangeStatus pendingChangeStatus
+        AddressChangeStatus_optional pendingChangeStatus
     }
     ClientView {
         Client client
-        AddressChange addressChanges
+        AddressChange_newest_first addressChanges
     }
-    Client ||--|| Address : "has current mailing address"
+    ApproveApplicationResponse {
+        AccountApplication application
+        Client client
+    }
+    Client ||--|| Address : "has effective address"
     Client ||--o{ AddressChange : "has address changes"
-    AddressChange }o--o{ Client : "belongs to one client (clientId)"
-    AddressChange ||--o{ Address : "previous and proposed address"
+    AddressChange ||--o{ Client : "belongs to client (many changes per clie"
+    AddressChange ||--o{ Address : "previous and proposed addresses"
     AddressChange ||--o{ AuditEvent : "has history"
-    AccountApplication ||--|| Applicant : "for applicant"
-    AccountApplication ||--o{ AuditEvent : "has history"
-    AccountApplication ||--|| Client : "creates client on approval (clientId)"
     Applicant ||--|| Address : "residential address"
-    Db ||--o{ Client : "stores"
-    Db ||--o{ AddressChange : "stores"
-    Db ||--o{ AccountApplication : "stores"
+    AccountApplicationInput ||--|| Applicant : "applicant"
+    AccountApplication ||--|| AccountApplicationInput : "extends (applicant and account choices)"
+    AccountApplication ||--|| Client : "creates client when approved"
+    AccountApplication ||--o{ AuditEvent : "has history"
+    Db ||--o{ Client : "stores clients"
+    Db ||--o{ AddressChange : "stores address changes"
+    Db ||--o{ AccountApplication : "stores applications"
     ClientSummary ||--|| Client : "extends"
-    ClientView ||--|| Client : "wraps"
-    ClientView ||--o{ AddressChange : "lists, newest first"
+    ClientView ||--|| Client : "client"
+    ClientView ||--o{ AddressChange : "address changes"
+    ApproveApplicationResponse ||--|| AccountApplication : "approved application"
+    ApproveApplicationResponse ||--|| Client : "new client"
 ```
 
-- **Client**: `Client` in `src/domain/types.ts`
-- **Address**: `Address` in `src/domain/types.ts`
-- **AddressChange**: `AddressChange` in `src/domain/types.ts`
-- **AccountApplication**: `AccountApplication` in `src/domain/types.ts`
-- **Applicant**: `Applicant` in `src/domain/types.ts`
-- **AuditEvent**: `AuditEvent` in `src/domain/types.ts`
 - **Actor**: `Actor` in `src/domain/types.ts`
+- **Address**: `Address` in `src/domain/types.ts`
+- **AuditEvent**: `AuditEvent` in `src/domain/types.ts`
+- **Client**: `Client` in `src/domain/types.ts`
+- **AddressChange**: `AddressChange` in `src/domain/types.ts`
+- **Applicant**: `Applicant` in `src/domain/types.ts`
+- **AccountApplicationInput**: `AccountApplicationInput` in `src/domain/types.ts`
+- **AccountApplication**: `AccountApplication` in `src/domain/types.ts`
 - **Db**: `Db` in `src/domain/types.ts`
 - **ClientSummary**: `ClientSummary` in `src/api/contract.ts`
 - **ClientView**: `ClientView` in `src/api/contract.ts`
+- **ApproveApplicationResponse**: `ApproveApplicationResponse` in `src/api/contract.ts`
