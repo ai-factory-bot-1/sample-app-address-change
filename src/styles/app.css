@@ -1538,6 +1538,12 @@ button {
 .btn-primary:focus-visible {
   box-shadow: var(--focus-ring);
 }
+.btn-primary.btn-green {
+  background: #16a34a;
+}
+.btn-primary.btn-green:hover:not(:disabled) {
+  background: #15803d;
+}
 /* While a request is in flight the button shows a small spinner before its label */
 .btn[aria-busy='true']::before {
   content: '';
