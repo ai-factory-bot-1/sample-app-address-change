@@ -137,8 +137,6 @@ behaviors:
           symbols:
             - api
       tests:
-        - path: src/domain/address.test.ts
-          name: makes the new address effective when the Supervising Principal approves
         - path: server/api.test.ts
           name: holds a New Jersey to New York move until the Supervising Principal approves
         - path: src/App.test.tsx
@@ -396,14 +394,14 @@ behaviors:
           name: returns 404 for an unknown client
     provenance: inferred
   - id: CAP-ADDRESS-B11
-    description: The system shows the advisor, before they submit, whether the change takes effect at once or waits for approval.
+    description: The system shows the advisor, before submission, whether the change takes effect at once or requires two approvals.
     criteria:
       - given: The advisor has not chosen a state
         when: The form is shown
-        then: The hint reads 'A move to another state needs Supervising Principal approval.'
+        then: The hint reads 'A move to another state needs Supervising Principal approval first, followed by Tax Operations approval. Both approvals are required before it takes effect.'
       - given: The advisor picks a state different from the current one
         when: The hint updates
-        then: It reads 'Moves from X to Y. This change waits for approval before it takes effect.'
+        then: It reads 'Moves from X to Y. Supervising Principal approval is required first, followed by Tax Operations approval. Both approvals are required before this change takes effect.'
       - given: The advisor picks the same state as the current one
         when: The hint updates
         then: It reads 'Stays in X. This change takes effect as soon as you submit.'
@@ -596,7 +594,7 @@ Tests: `src/domain/address.test.ts`: "holds a change of state for Supervising Pr
 
 Code: `src/domain/address.ts` (`approveAddressChange`), `server/api.ts` (`createApi`, `clientView`), `src/pages/ClientPage.tsx` (`AddressChangeCard`, `ClientPage`), `src/components/History.tsx` (`History`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`), `src/api/client.ts` (`api`)
 
-Tests: `src/domain/address.test.ts`: "makes the new address effective when the Supervising Principal approves"; `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
+Tests: `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
 ### CAP-ADDRESS-B04: The system lets only an Advisor propose an address change, and checks the role before it validates the address.
 
@@ -667,10 +665,10 @@ Code: `server/api.ts` (`createApi`, `clientView`), `src/api/contract.ts` (`Clien
 
 Tests: `server/api.test.ts`: "returns 404 for an unknown client"
 
-### CAP-ADDRESS-B11: The system shows the advisor, before they submit, whether the change takes effect at once or waits for approval.
+### CAP-ADDRESS-B11: The system shows the advisor, before submission, whether the change takes effect at once or requires two approvals.
 
-- **Given** The advisor has not chosen a state, **when** The form is shown, **then** The hint reads 'A move to another state needs Supervising Principal approval.'.
-- **Given** The advisor picks a state different from the current one, **when** The hint updates, **then** It reads 'Moves from X to Y. This change waits for approval before it takes effect.'.
+- **Given** The advisor has not chosen a state, **when** The form is shown, **then** The hint reads 'A move to another state needs Supervising Principal approval first, followed by Tax Operations approval. Both approvals are required before it takes effect.'.
+- **Given** The advisor picks a state different from the current one, **when** The hint updates, **then** It reads 'Moves from X to Y. Supervising Principal approval is required first, followed by Tax Operations approval. Both approvals are required before this change takes effect.'.
 - **Given** The advisor picks the same state as the current one, **when** The hint updates, **then** It reads 'Stays in X. This change takes effect as soon as you submit.'.
 
 Code: `src/pages/ClientPage.tsx` (`AddressChangeForm`), `src/domain/address.ts` (`changesState`)
@@ -770,6 +768,7 @@ Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.te
 - The approval history entry text 'Supervising Principal approved the change.' is fixed text, not built from the approver role.
 - The route hint and button states in the form (B11) have no direct UI test.
 - The actor name sent by the client comes from the demo users, and the server does not check it matches the role.
+- TODO-VERIFY: Whether the approval flow, history, role checks, role picker and API implement the two approval stages described by the advisor hint. Recheck the existing approval-related known issues against that implementation.
 
 ## Sources
 
