@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   addressSchema,
+  approvedRoles,
   approverRole,
   approveAddressChange,
   canApproveAddressChange,
   changesState,
+  isPending,
   proposeAddressChange,
 } from './address.ts';
 import { DEMO_USERS } from './roles.ts';
@@ -102,16 +104,10 @@ describe('approveAddressChange', () => {
     expect(canApproveAddressChange(pending.change, advisor)).toBe(false);
   });
 
-  it('makes the new address effective when the Supervising Principal approves', () => {
+  it('keeps the address unchanged when the Supervising Principal approves', () => {
     const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
-    expect(result.change.status).toBe('EFFECTIVE');
-    expect(result.client.effectiveAddress).toEqual(newYork);
-    expect(result.change.history.map((e) => e.action)).toEqual([
-      'Address change requested',
-      'Sent for approval',
-      'Approved',
-      'Address effective',
-    ]);
+    expect(result.change.status).toBe('PENDING_TAX_APPROVAL');
+    expect(result.client.effectiveAddress).toEqual(client.effectiveAddress);
   });
 
   it('only lets a Supervising Principal approve', () => {
@@ -121,12 +117,58 @@ describe('approveAddressChange', () => {
   });
 
   it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
-      actor: principal,
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const approved = approveAddressChange(first.client, first.change, {
+      actor: DEMO_USERS.TAX_OPERATIONS,
       now,
     });
     expect(() =>
       approveAddressChange(approved.client, approved.change, { actor: principal, now }),
     ).toThrow(/not waiting/);
+  });
+});
+
+describe('Tax Operations approval', () => {
+  const tax = DEMO_USERS.TAX_OPERATIONS;
+  const pending = proposeAddressChange(client, newYork, false, { id: 'AC-1', actor: advisor, now });
+  const afterPrincipal = approveAddressChange(pending.client, pending.change, {
+    actor: principal,
+    now,
+  });
+
+  it('keeps the move pending for Tax Operations after the Principal approves', () => {
+    expect(afterPrincipal.change.status).toBe('PENDING_TAX_APPROVAL');
+    expect(afterPrincipal.client.effectiveAddress).toEqual(client.effectiveAddress);
+    expect(approverRole(afterPrincipal.change)).toBe('TAX_OPERATIONS');
+    expect(approvedRoles(afterPrincipal.change)).toEqual(['SUPERVISING_PRINCIPAL']);
+  });
+
+  it('refuses Tax Operations before the Principal and others afterwards', () => {
+    expect(() => approveAddressChange(pending.client, pending.change, { actor: tax, now })).toThrow(
+      /Supervising Principal role/,
+    );
+    for (const actor of [advisor, principal, DEMO_USERS.OPERATIONS]) {
+      expect(() =>
+        approveAddressChange(afterPrincipal.client, afterPrincipal.change, { actor, now }),
+      ).toThrow(/Tax Operations role/);
+    }
+  });
+
+  it('makes the address effective and records the approval', () => {
+    const result = approveAddressChange(afterPrincipal.client, afterPrincipal.change, {
+      actor: tax,
+      now,
+    });
+    expect(result.change.status).toBe('EFFECTIVE');
+    expect(result.client.effectiveAddress).toEqual(newYork);
+    expect(result.change.history.map((e) => e.action)).toContain('Tax approved');
+    expect(approvedRoles(result.change)).toEqual(['SUPERVISING_PRINCIPAL', 'TAX_OPERATIONS']);
+  });
+
+  it('still counts as pending and blocks another proposal', () => {
+    expect(isPending(afterPrincipal.change)).toBe(true);
+    expect(() =>
+      proposeAddressChange(client, trenton, true, { id: 'AC-2', actor: advisor, now }),
+    ).toThrow(/already has an address change/);
   });
 });
