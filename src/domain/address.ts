@@ -54,6 +54,17 @@ export function approverRole(change: Pick<AddressChange, 'status'>): Role | unde
   return APPROVER_FOR_STATUS[change.status];
 }
 
+/** Index into APPROVAL_ORDER of the stage waiting for approval, or -1 when none. */
+export function approvalStage(change: Pick<AddressChange, 'status'>): number {
+  const role = approverRole(change);
+  return role ? APPROVAL_ORDER.indexOf(role) : -1;
+}
+
+/** True when the change is waiting on its final approval stage. */
+export function isFinalApprovalStage(change: Pick<AddressChange, 'status'>): boolean {
+  return approvalStage(change) === APPROVAL_ORDER.length - 1;
+}
+
 /** True when `actor` is the one who can approve this change now. */
 export function canApproveAddressChange(
   change: Pick<AddressChange, 'status'>,

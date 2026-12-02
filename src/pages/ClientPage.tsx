@@ -16,6 +16,7 @@ import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import {
   APPROVAL_ORDER,
   approverRole,
+  isFinalApprovalStage,
   canApproveAddressChange,
   changesState,
   formatAddress,
@@ -259,7 +260,7 @@ function approverLabel(change: AddressChange): string {
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
   const approvals = change.history.filter((event) => event.action === 'Approved');
-  const taxStage = approverRole(change) === 'TAX_OPERATIONS';
+  const taxStage = isFinalApprovalStage(change);
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
@@ -391,7 +392,7 @@ function AddressChangeCard({
               <div>
                 <p className="approval-title">Approve this change?</p>
                 <p className="body-sm">
-                  {approverRole(change) === 'SUPERVISING_PRINCIPAL'
+                  {!isFinalApprovalStage(change)
                     ? 'The change then moves to Tax Operations approval.'
                     : 'The new address takes effect as soon as you approve.'}
                 </p>
