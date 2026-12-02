@@ -10,7 +10,7 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
+import { canApproveAddressChange, formatAddress } from '../domain/address.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -23,7 +23,10 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = actor.role === 'SUPERVISING_PRINCIPAL' || actor.role === 'TAX_OPERATIONS';
+  const waitingForYou = clients.some(
+    (c) =>
+      c.pendingChangeStatus && canApproveAddressChange({ status: c.pendingChangeStatus }, actor),
+  );
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -73,7 +76,7 @@ export function ClientsPage() {
                 note:
                   pending === 0
                     ? 'Nothing is waiting'
-                    : approver
+                    : waitingForYou
                       ? 'Waiting for you'
                       : 'With the Supervising Principal or Tax Operations',
                 needsPerson: true,

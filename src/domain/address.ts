@@ -35,6 +35,9 @@ export const addressSchema = z.object({
     .regex(/^\d{5}$/, 'Enter a 5-digit ZIP code'),
 });
 
+/** Roles that approve an out-of-state address change, in order. */
+export const APPROVAL_ORDER: Role[] = ['SUPERVISING_PRINCIPAL', 'TAX_OPERATIONS'];
+
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
@@ -47,12 +50,15 @@ export function isPending(change: AddressChange): boolean {
 }
 
 /** The role that must approve this change next, or undefined when nothing is waiting. */
-export function approverRole(change: AddressChange): Role | undefined {
+export function approverRole(change: Pick<AddressChange, 'status'>): Role | undefined {
   return APPROVER_FOR_STATUS[change.status];
 }
 
 /** True when `actor` is the one who can approve this change now. */
-export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
+export function canApproveAddressChange(
+  change: Pick<AddressChange, 'status'>,
+  actor: Actor,
+): boolean {
   return approverRole(change) === actor.role;
 }
 
@@ -76,8 +82,8 @@ export function changesState(current: Address, proposed: Address): boolean {
 /**
  * An advisor proposes a new mailing address for a client.
  * - Same state: the new address is effective immediately.
- * - Different state: the change waits for Supervising Principal approval, and the
- *   state tax documents are flagged for the reviewer.
+ * - Different state: the change waits for Supervising Principal approval, then Tax
+ *   Operations approval, and the state tax documents are flagged for the reviewers.
  */
 export function proposeAddressChange(
   client: Client,
@@ -157,7 +163,11 @@ export function proposeAddressChange(
   };
 }
 
-/** The Supervising Principal approves a pending state change; the new address becomes effective. */
+/**
+ * The current approver approves a pending state change. The Supervising Principal approves
+ * first; Tax Operations (a different person) approves second, and only then does the new
+ * address become effective.
+ */
 export function approveAddressChange(
   client: Client,
   change: AddressChange,

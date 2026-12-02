@@ -42,7 +42,7 @@ describe('client address change', () => {
     await actAs('Supervising Principal');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
 
-    expect(await screen.findByText(/waits for a Tax Operations/)).toBeInTheDocument();
+    expect(await screen.findByText(/waits for Tax Operations approval/)).toBeInTheDocument();
     await actAs('Tax Operations');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
 
