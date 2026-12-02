@@ -269,7 +269,8 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   if (change.changesState) {
     steps.push({
       label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
+      caption:
+        waiting && !atTax ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
       state: waiting && !atTax ? 'current' : 'done',
     });
     steps.push({
@@ -387,7 +388,11 @@ function AddressChangeCard({
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="body-sm">
+                  {change.changesState && change.status === 'PENDING_PRINCIPAL_APPROVAL'
+                    ? 'Tax Operations approval is still required after yours.'
+                    : 'The new address takes effect as soon as you approve.'}
+                </p>
               </div>
               <button
                 className="btn btn-primary"

@@ -10,9 +10,13 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
+import { approverRole, canApproveAddressChange, formatAddress } from '../domain/address.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
+import type { AddressChange, AddressChangeStatus } from '../domain/types.ts';
+
+// The list only carries a change's status; the domain helpers need nothing more.
+const asChange = (status: AddressChangeStatus) => ({ status }) as AddressChange;
 
 const loadClients = () => api.listClients();
 
@@ -23,9 +27,12 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = actor.role === 'SUPERVISING_PRINCIPAL' || actor.role === 'TAX_OPERATIONS';
+  const mine = clients.filter(
+    (c) => c.pendingChangeStatus && canApproveAddressChange(asChange(c.pendingChangeStatus), actor),
+  ).length;
   const atTax = clients.filter(
-    (c) => c.pendingChangeStatus === 'PENDING_TAX_OPERATIONS_APPROVAL',
+    (c) =>
+      c.pendingChangeStatus && approverRole(asChange(c.pendingChangeStatus)) === 'TAX_OPERATIONS',
   ).length;
 
   // The search and the "To approve" switch only narrow the rows already loaded.
@@ -76,8 +83,8 @@ export function ClientsPage() {
                 note:
                   pending === 0
                     ? 'Nothing is waiting'
-                    : approver
-                      ? 'Waiting for you'
+                    : mine > 0
+                      ? `${mine} waiting for you`
                       : atTax > 0
                         ? `${atTax} waiting for Tax Operations approval`
                         : 'With the Supervising Principal',
