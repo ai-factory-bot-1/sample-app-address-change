@@ -103,8 +103,11 @@ export function ClientPage({ clientId }: { clientId: string }) {
               <p className="card-foot pending-note">
                 <i className="dot" aria-hidden="true" />
                 <span>
-                  Change <span className="code">{pending.id}</span> is waiting for approval. This
-                  address stays in effect until then.
+                  Change <span className="code">{pending.id}</span> is waiting for{' '}
+                  {pending.status === 'PENDING_TAX_OPERATIONS_APPROVAL'
+                    ? 'Tax Operations'
+                    : 'approval'}
+                  . This address stays in effect until then.
                 </span>
               </p>
             )}
@@ -189,7 +192,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so a ${latest ? approverLabel(latest) : 'reviewer'} must approve this change. The current address stays effective until then.`,
+          : `The state changes, so a Supervising Principal must approve this change, then Tax Operations. The current address stays effective until then.`,
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -201,9 +204,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs both Supervising Principal and Tax Operations approval.'
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. Both Supervising Principal and Tax Operations approval are required before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (
@@ -255,7 +258,10 @@ function approverLabel(change: AddressChange): string {
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
+  const approval = approvals[0];
+  const taxApproval = approvals[1];
+  const atTax = change.status === 'PENDING_TAX_OPERATIONS_APPROVAL';
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
@@ -264,7 +270,18 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
     steps.push({
       label: 'Principal approval',
       caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      state: waiting && !atTax ? 'current' : 'done',
+    });
+    steps.push({
+      label: 'Tax Operations approval',
+      caption: atTax
+        ? canApprove
+          ? 'Needs you'
+          : 'Waiting for approval'
+        : waiting
+          ? 'After principal approval'
+          : taxApproval?.actor,
+      state: atTax ? 'current' : waiting ? 'upcoming' : 'done',
     });
   }
   steps.push({
@@ -303,7 +320,7 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+          ? `Approved. The change now waits for ${approverLabel(updated)} approval. The current mailing address remains effective.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
@@ -385,7 +402,7 @@ function AddressChangeCard({
             </div>
           ) : (
             <Locked>
-              Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
+              Waiting for {approverLabel(change)} approval. Switch role in the top bar to approve.
             </Locked>
           )}
         </div>
