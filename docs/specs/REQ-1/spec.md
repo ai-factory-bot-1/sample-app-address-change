@@ -10,114 +10,113 @@ items:
   - id: S01
     change: modify
     covers:
-      - CAP-ADDRESS-B03
-      - CAP-ADDRESS-B13
+      - CAP-ROLES-B01
+      - CAP-ROLES-B07
     source: ai
-    text: The system keeps an out-of-state address change pending for Tax Operations
-      approval after the Supervising Principal approves it, leaving the current
-      mailing address effective.
+    text: The system offers Tax Operations as an acting role and accepts it for
+      write requests.
   - id: S02
     change: modify
     covers:
       - CAP-ADDRESS-B03
+      - CAP-ADDRESS-B13
     source: ai
-    text: The system makes the proposed address effective when Tax Operations
-      approves an out-of-state change that the Supervising Principal has already
-      approved.
+    text: The system moves an out-of-state address change to Tax Operations approval
+      after the Supervising Principal approves it, keeping the current address
+      effective.
   - id: S03
+    change: modify
+    covers:
+      - CAP-ADDRESS-B03
+    source: ai
+    text: The system makes the proposed address effective only after Tax Operations
+      approves the change following Supervising Principal approval.
+  - id: S04
     change: modify
     covers:
       - CAP-ADDRESS-B05
       - CAP-ROLES-B06
     source: ai
-    text: The system accepts each approval only from the role responsible for the
-      current approval stage and refuses an approval from another role.
-  - id: S04
+    text: The system permits only the Supervising Principal to approve the first
+      stage and only Tax Operations to approve the second stage of an
+      out-of-state address change.
+  - id: S05
     change: add
     covers:
       - CAP-ADDRESS
     source: ai
-    text: The system refuses Tax Operations approval when it is submitted by the
-      same person who gave the Supervising Principal approval.
-  - id: S05
+    text: The system rejects the Tax Operations approval if it is submitted by the
+      person who gave the Supervising Principal approval.
+  - id: S06
     change: modify
     covers:
       - CAP-ADDRESS-B03
       - CAP-ADDRESS-B12
-      - CAP-CLIENTS-B10
     source: ai
-    text: The system records both approvals in the address change history with each
-      approver's name, role and time.
-  - id: S06
-    change: modify
-    covers:
-      - CAP-ADDRESS-B12
-      - CAP-CLIENTS-B10
-    source: ai
-    text: The system shows both approval stages and their order on an out-of-state
-      address change, identifying the current stage while the change is pending.
+    text: The system records both approvals in the address change history, including
+      each approver's name, role and approval time.
   - id: S07
     change: modify
     covers:
       - CAP-ADDRESS-B11
     source: ai
-    text: The system tells the advisor before submission that an out-of-state change
-      requires Supervising Principal approval followed by Tax Operations
-      approval before it takes effect.
+    text: The system shows an advisor before submission that an out-of-state address
+      change requires Supervising Principal approval followed by Tax Operations
+      approval.
   - id: S08
     change: modify
     covers:
-      - CAP-ROLES-B01
-      - CAP-ROLES-B07
+      - CAP-ADDRESS-B12
+      - CAP-CLIENTS-B10
     source: ai
-    text: The system offers Tax Operations as an acting role and accepts that role
-      in API requests.
+    text: The system shows both approval stages and the current stage on an
+      out-of-state address change.
   - id: S09
     change: modify
     covers:
-      - CAP-ADDRESS-B05
+      - CAP-CLIENTS-B01
+      - CAP-CLIENTS-B02
     source: ai
-    text: The system shows the approval action to Tax Operations when an address
-      change is awaiting its approval and identifies Tax Operations as the next
-      approver to other roles.
+    text: The system identifies an address change awaiting Tax Operations as pending
+      in the client list and its approval summary.
 ---
 
 # REQ-1: Tax Operations must also approve out-of-state address changes
 
 Spec version 1.
 
-### S01 · modify · CAP-ADDRESS-B03, CAP-ADDRESS-B13
+### S01 · modify · CAP-ROLES-B01, CAP-ROLES-B07
 
-The system keeps an out-of-state address change pending for Tax Operations approval after the Supervising Principal approves it, leaving the current mailing address effective.
+The system offers Tax Operations as an acting role and accepts it for write requests.
 
-### S02 · modify · CAP-ADDRESS-B03
+### S02 · modify · CAP-ADDRESS-B03, CAP-ADDRESS-B13
 
-The system makes the proposed address effective when Tax Operations approves an out-of-state change that the Supervising Principal has already approved.
+The system moves an out-of-state address change to Tax Operations approval after the Supervising Principal approves it, keeping the current address effective.
 
-### S03 · modify · CAP-ADDRESS-B05, CAP-ROLES-B06
+### S03 · modify · CAP-ADDRESS-B03
 
-The system accepts each approval only from the role responsible for the current approval stage and refuses an approval from another role.
+The system makes the proposed address effective only after Tax Operations approves the change following Supervising Principal approval.
 
-### S04 · add · CAP-ADDRESS
+### S04 · modify · CAP-ADDRESS-B05, CAP-ROLES-B06
 
-The system refuses Tax Operations approval when it is submitted by the same person who gave the Supervising Principal approval.
+The system permits only the Supervising Principal to approve the first stage and only Tax Operations to approve the second stage of an out-of-state address change.
 
-### S05 · modify · CAP-ADDRESS-B03, CAP-ADDRESS-B12, CAP-CLIENTS-B10
+### S05 · add · CAP-ADDRESS
 
-The system records both approvals in the address change history with each approver's name, role and time.
+The system rejects the Tax Operations approval if it is submitted by the person who gave the Supervising Principal approval.
 
-### S06 · modify · CAP-ADDRESS-B12, CAP-CLIENTS-B10
+### S06 · modify · CAP-ADDRESS-B03, CAP-ADDRESS-B12
 
-The system shows both approval stages and their order on an out-of-state address change, identifying the current stage while the change is pending.
+The system records both approvals in the address change history, including each approver's name, role and approval time.
 
 ### S07 · modify · CAP-ADDRESS-B11
 
-The system tells the advisor before submission that an out-of-state change requires Supervising Principal approval followed by Tax Operations approval before it takes effect.
+The system shows an advisor before submission that an out-of-state address change requires Supervising Principal approval followed by Tax Operations approval.
 
-### S08 · modify · CAP-ROLES-B01, CAP-ROLES-B07
+### S08 · modify · CAP-ADDRESS-B12, CAP-CLIENTS-B10
 
-The system offers Tax Operations as an acting role and accepts that role in API requests.
+The system shows both approval stages and the current stage on an out-of-state address change.
 
-### S09 · modify · CAP-ADDRESS-B05
+### S09 · modify · CAP-CLIENTS-B01, CAP-CLIENTS-B02
 
-The system shows the approval action to Tax Operations when an address change is awaiting its approval and identifies Tax Operations as the next approver to other roles.
+The system identifies an address change awaiting Tax Operations as pending in the client list and its approval summary.

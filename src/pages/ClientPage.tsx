@@ -203,9 +203,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? `A move to another state needs Supervising Principal approval first, followed by Tax Operations approval. Both approvals are required before it takes effect.`
+    ? `A move to another state needs approval from ${APPROVAL_CHAIN}, in that order.`
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. Supervising Principal approval is required first, followed by Tax Operations approval. Both approvals are required before this change takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. Approval is required from ${APPROVAL_CHAIN}, in that order, before this change takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (
