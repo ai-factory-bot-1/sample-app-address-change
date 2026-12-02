@@ -78,7 +78,7 @@ const stillAwaits = (status, label) => async (ctx) => {
 };
 const sameAddr = (a, b) => ['line1', 'city', 'state', 'postalCode'].every((k) => a[k] === b[k]);
 
-export default [
+const base = [
   {
     patterns: ['a user opens the acting-role picker'],
     run: async (ctx) => {
@@ -410,3 +410,92 @@ async function historyEntry(ctx, who, role) {
   }
   return null;
 }
+
+const more = [
+  {
+    patterns: ['the Advisor sees that the change takes effect only after both approvals'],
+    run: async (ctx) => {
+      const form = ctx.page.getByRole('region', { name: 'Change mailing address' });
+      const text = (await form.textContent()) || '';
+      ctx.assert(
+        /before[^.]*takes effect|only after|until/i.test(text) &&
+          /takes effect|effective/i.test(text),
+        `form does not say the change takes effect only after both approvals: ${text}`,
+      );
+    },
+  },
+  {
+    patterns: ['the Tax Operations stage is shown as upcoming'],
+    run: async (ctx) => stageState(ctx, 'Tax Operations', 'is-upcoming'),
+  },
+  {
+    patterns: ['the Supervising Principal stage is shown as complete'],
+    run: async (ctx) => stageState(ctx, 'Supervising Principal', 'is-done'),
+  },
+  {
+    patterns: [
+      'the Supervising Principal sees confirmation that the change awaits Tax Operations approval',
+    ],
+    run: async (ctx) => {
+      const n = ctx.page.locator('.notice').filter({ hasText: /Tax Operations/ });
+      ctx.assert((await n.count()) > 0, 'no confirmation mentioning Tax Operations');
+    },
+  },
+  {
+    patterns: ['the confirmation does not say that the new address is effective'],
+    run: async (ctx) => {
+      const n = ctx.page.locator('.notice').filter({ hasText: /Tax Operations/ });
+      const text = (await n.allTextContents())
+        .join(' ')
+        .replace(/stays effective|remains effective/gi, '');
+      ctx.assert(
+        !/is effective|now effective|address updated/i.test(text),
+        `confirmation says: ${text}`,
+      );
+    },
+  },
+  {
+    patterns: ['the summary indicates that the change is waiting for Tax Operations'],
+    run: async (ctx) => noteWaits(ctx, 'Tax Operations'),
+  },
+  {
+    patterns: ['a Supervising Principal opens the client list'],
+    run: async (ctx) => {
+      await setRoleUi(ctx, 'Supervising Principal');
+      await ctx.page.getByRole('table').waitFor();
+    },
+  },
+  {
+    patterns: ['the summary indicates that the change is waiting for the Supervising Principal'],
+    run: async (ctx) => noteWaits(ctx, 'Supervising Principal'),
+  },
+  {
+    patterns: [
+      'the summary indicates that the change is waiting for the Supervising Principal, not Tax Operations',
+    ],
+    run: async (ctx) => noteWaits(ctx, 'Supervising Principal', 'Tax Operations'),
+  },
+  {
+    patterns: [
+      'the summary indicates that the change is waiting for Tax Operations, not the Supervising Principal',
+    ],
+    run: async (ctx) => noteWaits(ctx, 'Tax Operations', 'Supervising Principal'),
+  },
+];
+
+const stageItem = (ctx, name) => changeSteps(ctx).locator('li').filter({ hasText: name });
+async function stageState(ctx, name, cls) {
+  const li = stageItem(ctx, name).first();
+  const c = (await li.getAttribute('class')) || '';
+  ctx.assert(c.includes(cls), `${name} stage is not ${cls} (class "${c}")`);
+}
+async function summaryNote(ctx) {
+  const stat = ctx.page.locator('.stat').filter({ hasText: 'Address changes to approve' });
+  return ((await stat.locator('.stat-note').textContent()) || '').trim();
+}
+async function noteWaits(ctx, yes, no) {
+  const note = await summaryNote(ctx);
+  ctx.assert(new RegExp(yes, 'i').test(note), `summary note "${note}" does not mention ${yes}`);
+  if (no) ctx.assert(!new RegExp(no, 'i').test(note), `summary note "${note}" mentions ${no}`);
+}
+export default [...base, ...more];
