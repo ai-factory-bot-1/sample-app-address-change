@@ -78,7 +78,99 @@ const stillAwaits = (status, label) => async (ctx) => {
 };
 const sameAddr = (a, b) => ['line1', 'city', 'state', 'postalCode'].every((k) => a[k] === b[k]);
 
+const article = (ctx) => ctx.page.getByRole('article', { name: new RegExp(st(ctx).changeId) });
+const openAs = (label) => async (ctx) => {
+  await setRoleUi(ctx, label);
+  await ctx.page.goto(ctx.baseUrl + `/clients/${st(ctx).clientId}`);
+  await article(ctx).waitFor();
+};
+const offered = (want) => async (ctx) => {
+  const n = await article(ctx).getByRole('button', { name: 'Approve address change' }).count();
+  ctx.assert(want ? n > 0 : n === 0, want ? 'approval is not offered' : 'approval is offered');
+};
+const awaitedRole = (name) => async (ctx) => {
+  const text = (await article(ctx).locator('.approval').textContent()) || '';
+  ctx.assert(
+    /waiting for/i.test(text) && text.includes(name),
+    `change does not identify ${name} as awaited: ${text}`,
+  );
+};
+const stageDone = async (ctx, name) => {
+  const li = changeSteps(ctx).locator('li').filter({ hasText: name });
+  const cls = (await li.first().getAttribute('class')) || '';
+  ctx.assert(/is-done/.test(cls), `${name} stage not completed (${cls})`);
+};
+const listAwaits = (name) => async (ctx) => {
+  const row = ctx.page.getByRole('row').filter({ hasText: st(ctx).clientId });
+  const text = (await row.textContent()) || '';
+  ctx.assert(
+    /awaiting/i.test(text) && text.includes(name),
+    `client list does not show awaiting ${name}: ${text}`,
+  );
+};
+const openList = (label) => async (ctx) => {
+  await setRoleUi(ctx, label);
+  await ctx.page.getByRole('table').waitFor();
+};
+
 export default [
+  {
+    patterns: ['the user selects Tax Operations'],
+    run: async (ctx) => {
+      await ctx.page.getByLabel('Acting as').selectOption({ label: 'Tax Operations' });
+    },
+  },
+  {
+    patterns: ['the acting role is Tax Operations'],
+    run: async (ctx) => {
+      const sel = ctx.page.getByLabel('Acting as');
+      const v = await sel.evaluate((e) => e.options[e.selectedIndex].textContent.trim());
+      ctx.assert(v === 'Tax Operations', `acting role is ${v}`);
+    },
+  },
+  {
+    patterns: ['the Supervising Principal stage is shown as completed'],
+    run: (ctx) => stageDone(ctx, 'Supervising Principal'),
+  },
+  {
+    patterns: ['both approval stages are shown as completed'],
+    run: async (ctx) => {
+      await stageDone(ctx, 'Supervising Principal');
+      await stageDone(ctx, 'Tax Operations');
+    },
+  },
+  {
+    patterns: ["a Supervising Principal opens the client's address change"],
+    run: openAs('Supervising Principal'),
+  },
+  {
+    patterns: ["a Tax Operations user opens the client's address change"],
+    run: openAs('Tax Operations'),
+  },
+  { patterns: ['the Supervising Principal is offered approval'], run: offered(true) },
+  { patterns: ['the Tax Operations user is offered approval'], run: offered(true) },
+  { patterns: ['the Tax Operations user is not offered approval'], run: offered(false) },
+  { patterns: ['the Supervising Principal is not offered approval'], run: offered(false) },
+  {
+    patterns: ['the change identifies the Supervising Principal as the role being awaited'],
+    run: awaitedRole('Supervising Principal'),
+  },
+  {
+    patterns: ['the change identifies Tax Operations as the role being awaited'],
+    run: awaitedRole('Tax Operations'),
+  },
+  {
+    patterns: ['the client list indicates that the change is awaiting Tax Operations'],
+    run: listAwaits('Tax Operations'),
+  },
+  {
+    patterns: ['the client list indicates that the change is awaiting the Supervising Principal'],
+    run: listAwaits('Supervising Principal'),
+  },
+  {
+    patterns: ['a Supervising Principal opens the client list'],
+    run: openList('Supervising Principal'),
+  },
   {
     patterns: ['a user opens the acting-role picker'],
     run: async (ctx) => {
