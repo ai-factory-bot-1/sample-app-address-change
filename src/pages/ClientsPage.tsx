@@ -10,7 +10,8 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { canApproveAddressChange, formatAddress } from '../domain/address.ts';
+import { approverRole, canApproveAddressChange, formatAddress } from '../domain/address.ts';
+import { ROLE_LABELS } from '../domain/roles.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -27,6 +28,15 @@ export function ClientsPage() {
     (c) =>
       c.pendingChangeStatus && canApproveAddressChange({ status: c.pendingChangeStatus }, actor),
   );
+
+  const waitingRoles = [
+    ...new Set(
+      clients.flatMap((c) => {
+        const r = c.pendingChangeStatus && approverRole({ status: c.pendingChangeStatus });
+        return r ? [ROLE_LABELS[r]] : [];
+      }),
+    ),
+  ].join(' and ');
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -77,8 +87,8 @@ export function ClientsPage() {
                   pending === 0
                     ? 'Nothing is waiting'
                     : waitingForYou
-                      ? 'Waiting for you'
-                      : 'With the Supervising Principal or Tax Operations',
+                      ? `Waiting for you (${ROLE_LABELS[actor.role]})`
+                      : `Waiting for ${waitingRoles}`,
                 needsPerson: true,
               },
               {
