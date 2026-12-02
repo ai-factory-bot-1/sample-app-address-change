@@ -99,3 +99,11 @@ describe('account opening', () => {
     expect(await screen.findByTestId('effective-address')).toHaveTextContent('New York, NY 10036');
   });
 });
+
+describe('account opening page', () => {
+  it('shows the Start new application button in green', async () => {
+    openApp('/applications');
+    const link = await screen.findByRole('link', { name: 'Start new application' });
+    expect(link).toHaveClass('btn-start');
+  });
+});

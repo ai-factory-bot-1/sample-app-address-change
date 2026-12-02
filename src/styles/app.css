@@ -1538,6 +1538,13 @@ button {
 .btn-primary:focus-visible {
   box-shadow: var(--focus-ring);
 }
+/* "Start new application" on the Account opening page is green */
+.btn-primary.btn-start {
+  background: #1a7f37;
+}
+.btn-primary.btn-start:hover:not(:disabled) {
+  background: #146c2e;
+}
 /* While a request is in flight the button shows a small spinner before its label */
 .btn[aria-busy='true']::before {
   content: '';

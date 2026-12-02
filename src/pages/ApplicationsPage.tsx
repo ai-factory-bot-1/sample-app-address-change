@@ -41,7 +41,7 @@ export function ApplicationsPage() {
   const filtered = shown.length !== applications.length;
 
   const start = actor.role === 'ADVISOR' && (
-    <Link to="/applications/new" className="btn btn-primary">
+    <Link to="/applications/new" className="btn btn-primary btn-start">
       <Icon name="plus" />
       Start new application
     </Link>
