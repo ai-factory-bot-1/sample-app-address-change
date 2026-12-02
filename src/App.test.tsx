@@ -32,7 +32,7 @@ describe('client address change', () => {
     await user.click(screen.getByRole('button', { name: 'Submit address change' }));
 
     expect(
-      await screen.findByText(/Supervising Principal and then Tax Operations must approve/),
+      await screen.findByText(/Supervising Principal then Tax Operations must approve/),
     ).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
     const card = screen.getByRole('article', { name: 'Address change AC-2' });
