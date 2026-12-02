@@ -10,13 +10,9 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { approverRole, canApproveAddressChange, formatAddress } from '../domain/address.ts';
+import { approverRoleForStatus, formatAddress } from '../domain/address.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
-import type { AddressChange, AddressChangeStatus } from '../domain/types.ts';
-
-// The list only carries a change's status; the domain helpers need nothing more.
-const asChange = (status: AddressChangeStatus) => ({ status }) as AddressChange;
 
 const loadClients = () => api.listClients();
 
@@ -28,11 +24,11 @@ export function ClientsPage() {
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
   const mine = clients.filter(
-    (c) => c.pendingChangeStatus && canApproveAddressChange(asChange(c.pendingChangeStatus), actor),
+    (c) => c.pendingChangeStatus && approverRoleForStatus(c.pendingChangeStatus) === actor.role,
   ).length;
   const atTax = clients.filter(
     (c) =>
-      c.pendingChangeStatus && approverRole(asChange(c.pendingChangeStatus)) === 'TAX_OPERATIONS',
+      c.pendingChangeStatus && approverRoleForStatus(c.pendingChangeStatus) === 'TAX_OPERATIONS',
   ).length;
 
   // The search and the "To approve" switch only narrow the rows already loaded.
@@ -85,9 +81,13 @@ export function ClientsPage() {
                     ? 'Nothing is waiting'
                     : mine > 0
                       ? `${mine} waiting for you`
-                      : atTax > 0
-                        ? `${atTax} waiting for Tax Operations approval`
-                        : 'With the Supervising Principal',
+                      : [
+                          atTax > 0 && `${atTax} waiting for Tax Operations`,
+                          pending - atTax > 0 &&
+                            `${pending - atTax} waiting for the Supervising Principal`,
+                        ]
+                          .filter(Boolean)
+                          .join(', '),
                 needsPerson: true,
               },
               {

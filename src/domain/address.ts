@@ -47,8 +47,12 @@ export function isPending(change: AddressChange): boolean {
 }
 
 /** The role that must approve this change next, or undefined when nothing is waiting. */
+export function approverRoleForStatus(status: AddressChangeStatus): Role | undefined {
+  return APPROVER_FOR_STATUS[status];
+}
+
 export function approverRole(change: AddressChange): Role | undefined {
-  return APPROVER_FOR_STATUS[change.status];
+  return approverRoleForStatus(change.status);
 }
 
 /** True when `actor` is the one who can approve this change now. */
