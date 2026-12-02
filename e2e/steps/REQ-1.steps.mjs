@@ -384,6 +384,56 @@ export default [
       st(ctx).listResponse = r.json;
     },
   },
+  {
+    patterns: ['the Supervising Principal stage is shown before the Tax Operations stage'],
+    run: async (ctx) => {
+      const text = (await changeSteps(ctx).textContent()) || '';
+      const sp = text.indexOf('Supervising Principal');
+      const tax = text.indexOf('Tax Operations');
+      ctx.assert(sp >= 0 && tax > sp, `stage order wrong: ${text}`);
+    },
+  },
+  {
+    patterns: ['the Advisor sees that both approvals are required before the change takes effect'],
+    run: async (ctx) => {
+      const form = ctx.page.getByRole('region', { name: 'Change mailing address' });
+      const text = (await form.textContent()) || '';
+      ctx.assert(
+        /both/i.test(text) && /before/i.test(text) && /effect/i.test(text),
+        `form text: ${text}`,
+      );
+    },
+  },
+  ...[
+    ['a Tax Operations user', 'Tax Operations'],
+    ['an Advisor', 'Advisor'],
+    ['a Supervising Principal', 'Supervising Principal'],
+    ['an Operations user', 'Operations'],
+  ].map(([who, label]) => ({
+    patterns: [`${who} opens the client's address change`],
+    run: async (ctx) => {
+      await setRoleUi(ctx, label);
+      await ctx.page.goto(ctx.baseUrl + `/clients/${st(ctx).clientId}`);
+      await ctx.page.getByRole('article', { name: new RegExp(st(ctx).changeId) }).waitFor();
+    },
+  })),
+  {
+    patterns: ['the Tax Operations user sees the approval action'],
+    run: async (ctx) => {
+      const b = ctx.page.getByRole('button', { name: 'Approve address change' });
+      ctx.assert(await b.isVisible(), 'approval action not visible');
+    },
+  },
+  ...['Advisor', 'Supervising Principal', 'Operations'].map((who) => ({
+    patterns: [
+      `the ${who}${who === 'Operations' ? ' user' : ''} sees Tax Operations identified as the next approver`,
+    ],
+    run: async (ctx) => {
+      const a = ctx.page.getByRole('article', { name: new RegExp(st(ctx).changeId) });
+      const text = (await a.textContent()) || '';
+      ctx.assert(/waiting for tax operations/i.test(text), `next approver not shown: ${text}`);
+    },
+  })),
 ];
 
 function changeSteps(ctx) {
