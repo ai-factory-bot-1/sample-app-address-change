@@ -79,6 +79,7 @@ const stillAwaits = (status, label) => async (ctx) => {
 const sameAddr = (a, b) => ['line1', 'city', 'state', 'postalCode'].every((k) => a[k] === b[k]);
 
 export default [
+  ...makeExtra(),
   {
     patterns: ['a user opens the acting-role picker'],
     run: async (ctx) => {
@@ -385,6 +386,59 @@ export default [
     },
   },
 ];
+
+const summaryNote = async (ctx) => {
+  const stat = ctx.page.locator('.stat').filter({ hasText: 'Address changes to approve' });
+  return ((await stat.textContent()) || '').trim();
+};
+const approvedNotice = async (ctx) => {
+  const n = ctx.page.getByText(/^Approved\./).first();
+  await n.waitFor();
+  return (await n.textContent()) || '';
+};
+function makeExtra() {
+  return [
+    {
+      patterns: [
+        'the Supervising Principal sees that the change is waiting for Tax Operations approval',
+      ],
+      run: async (ctx) => {
+        const t = await approvedNotice(ctx);
+        ctx.assert(/Tax Operations/i.test(t) && /wait/i.test(t), `notice: ${t}`);
+      },
+    },
+    {
+      patterns: ['the Supervising Principal sees that the new address is not yet effective'],
+      run: async (ctx) => {
+        const t = await approvedNotice(ctx);
+        ctx.assert(!/new address is effective/i.test(t), `notice says effective: ${t}`);
+        const shown = (await ctx.page.getByTestId('effective-address').textContent()) || '';
+        ctx.assert(!shown.includes(st(ctx).proposed.line1), `effective address shows ${shown}`);
+      },
+    },
+    {
+      patterns: ['the summary indicates that the approval is waiting for the Tax Operations user'],
+      run: async (ctx) => {
+        const t = await summaryNote(ctx);
+        ctx.assert(/waiting for you/i.test(t) && /Tax Operations/i.test(t), `summary: ${t}`);
+      },
+    },
+    {
+      patterns: ['the summary indicates that the approval is waiting for Tax Operations'],
+      run: async (ctx) => {
+        const t = await summaryNote(ctx);
+        ctx.assert(/waiting for[^]*Tax Operations/i.test(t), `summary: ${t}`);
+      },
+    },
+    {
+      patterns: ['an Advisor opens the client list'],
+      run: async (ctx) => {
+        await setRoleUi(ctx, 'Advisor');
+        await ctx.page.getByRole('table').waitFor();
+      },
+    },
+  ];
+}
 
 function changeSteps(ctx) {
   return ctx.page
