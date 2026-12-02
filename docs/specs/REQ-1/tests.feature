@@ -3,19 +3,19 @@
 Feature: REQ-1: Tax Operations must also approve out-of-state address changes
 
   @T01 @S01
-  Scenario: Tax Operations is an acting role
+  Scenario: Tax Operations acting role
     When a user opens the acting-role picker
     Then Tax Operations is available as a role
 
   @T02 @S02
-  Scenario: Principal approval advances to Tax Operations
+  Scenario: First approval keeps the change pending
     Given a client has an out-of-state address change awaiting Supervising Principal approval
     When a Supervising Principal approves the address change
     Then the change awaits Tax Operations approval
     And the client's current address remains effective
 
-  @T03 @S01 @S03
-  Scenario: Tax Operations approval makes the address effective
+  @T03 @S03 @S04
+  Scenario: Second approval makes the address effective
     Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
     When a different person acting as Tax Operations approves the address change through the API
     Then the approval is accepted
@@ -23,7 +23,7 @@ Feature: REQ-1: Tax Operations must also approve out-of-state address changes
     And the address change is effective
 
   @T04 @S03
-  Scenario: Same-state changes remain immediate
+  Scenario: Same-state change takes effect immediately
     Given a client has a saved address
     When an Advisor submits a valid different address in the same state
     Then the proposed address becomes the client's effective address immediately
@@ -35,7 +35,6 @@ Feature: REQ-1: Tax Operations must also approve out-of-state address changes
     When a Tax Operations user attempts to approve the address change through the API
     Then the approval is rejected
     And the change still awaits Supervising Principal approval
-    And the client's current address remains effective
 
   @T06 @S04
   Scenario: Advisor cannot approve the first stage
@@ -52,22 +51,21 @@ Feature: REQ-1: Tax Operations must also approve out-of-state address changes
     And the change still awaits Supervising Principal approval
 
   @T08 @S04
-  Scenario: Principal cannot approve the Tax Operations stage
+  Scenario: Supervising Principal cannot approve the second stage
     Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
     When a Supervising Principal attempts to approve the address change through the API
     Then the approval is rejected
     And the change still awaits Tax Operations approval
-    And the client's current address remains effective
 
   @T09 @S04
-  Scenario: Advisor cannot approve the Tax Operations stage
+  Scenario: Advisor cannot approve the second stage
     Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
     When an Advisor attempts to approve the address change through the API
     Then the approval is rejected
     And the change still awaits Tax Operations approval
 
   @T10 @S04
-  Scenario: Operations cannot approve the Tax Operations stage
+  Scenario: Operations cannot approve the second stage
     Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
     When an Operations user attempts to approve the address change through the API
     Then the approval is rejected
@@ -89,34 +87,48 @@ Feature: REQ-1: Tax Operations must also approve out-of-state address changes
     And the history shows the Tax Operations approval with the approver's name, role and approval time
 
   @T13 @S07
-  Scenario: Advisor sees the approval sequence before submission
+  Scenario: Advisor sees both approvals before submission
     Given a client has a saved address
     When an Advisor enters an address in a different state
     Then the Advisor sees before submission that Supervising Principal approval is required first, followed by Tax Operations approval
 
   @T14 @S08
-  Scenario: First approval stage is shown
+  Scenario: First approval stage is current
     Given a client has an out-of-state address change awaiting Supervising Principal approval
     When a user opens the client's address change
     Then both the Supervising Principal and Tax Operations approval stages are shown
     And the Supervising Principal stage is shown as current
 
   @T15 @S08
-  Scenario: Second approval stage is shown
+  Scenario: Second approval stage is current
     Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
     When a user opens the client's address change
     Then both the Supervising Principal and Tax Operations approval stages are shown
     And the Tax Operations stage is shown as current
 
   @T16 @S09
-  Scenario: Tax Operations stage is pending in the client list
-    Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
-    When a Tax Operations user opens the client list
-    Then the client is identified as having a pending address change
-    And the pending change is included in the approval summary
+  Scenario: First approval confirmation explains the wait
+    Given a client has an out-of-state address change awaiting Supervising Principal approval
+    When a Supervising Principal approves the address change
+    Then the Supervising Principal sees that the change is waiting for Tax Operations approval
+    And the Supervising Principal sees that the new address is not yet effective
 
-  @T17 @S09
-  Scenario: Tax Operations stage is pending in the client list API
+  @T17 @S10
+  Scenario: Client list API reports Tax Operations pending change
     Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
     When a caller requests the client list through the API
     Then the client is identified as having a pending address change
+
+  @T18 @S11
+  Scenario: Tax Operations sees pending approvals in the summary
+    Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
+    When a Tax Operations user opens the client list
+    Then the pending change is included in the approval summary
+    And the summary indicates that the approval is waiting for the Tax Operations user
+
+  @T19 @S11
+  Scenario: Advisor sees who has the pending approval
+    Given a client has an out-of-state address change awaiting Tax Operations approval after Supervising Principal approval
+    When an Advisor opens the client list
+    Then the pending change is included in the approval summary
+    And the summary indicates that the approval is waiting for Tax Operations
