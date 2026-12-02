@@ -1539,10 +1539,11 @@ button {
   box-shadow: var(--focus-ring);
 }
 .btn-primary.btn-green {
-  background: #16a34a;
+  background: var(--ok-700);
 }
 .btn-primary.btn-green:hover:not(:disabled) {
-  background: #15803d;
+  background: var(--ok-700);
+  filter: brightness(0.9);
 }
 /* While a request is in flight the button shows a small spinner before its label */
 .btn[aria-busy='true']::before {
