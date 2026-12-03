@@ -78,7 +78,7 @@ const stillAwaits = (status, label) => async (ctx) => {
 };
 const sameAddr = (a, b) => ['line1', 'city', 'state', 'postalCode'].every((k) => a[k] === b[k]);
 
-export default [
+const base = [
   {
     patterns: ['a user opens the acting-role picker'],
     run: async (ctx) => {
@@ -386,6 +386,74 @@ export default [
   },
 ];
 
+async function stageState(ctx, name, cls) {
+  const li = changeSteps(ctx)
+    .locator('li')
+    .filter({ hasText: name + ' approval' });
+  const c = (await li.first().getAttribute('class')) || '';
+  ctx.assert(c.split(/\s+/).includes(cls), `${name} stage classes "${c}", expected ${cls}`);
+}
+async function rowWaitingForRole(ctx, role) {
+  const row = ctx.page.getByRole('row').filter({ hasText: st(ctx).clientId });
+  const text = (await row.textContent()) || '';
+  ctx.assert(
+    /waiting for you/i.test(text) || new RegExp('waiting for ' + role, 'i').test(text),
+    `row does not show waiting for ${role}: ${text}`,
+  );
+}
+const more = [
+  {
+    patterns: ['the Tax Operations stage is shown as upcoming'],
+    run: async (ctx) => stageState(ctx, 'Tax Operations', 'is-upcoming'),
+  },
+  {
+    patterns: ['the Supervising Principal stage is shown as completed'],
+    run: async (ctx) => stageState(ctx, 'Supervising Principal', 'is-done'),
+  },
+  {
+    patterns: ['both approval stages are shown as completed'],
+    run: async (ctx) => {
+      await stageState(ctx, 'Supervising Principal', 'is-done');
+      await stageState(ctx, 'Tax Operations', 'is-done');
+    },
+  },
+  {
+    patterns: [
+      'the Supervising Principal sees that the change is waiting for Tax Operations approval',
+    ],
+    run: async (ctx) => {
+      const msg = ctx.page.getByText(/waits for Tax Operations approval/i);
+      ctx.assert((await msg.count()) > 0, 'no message that the change waits for Tax Operations');
+      await stageState(ctx, 'Tax Operations', 'is-current');
+    },
+  },
+  {
+    patterns: ['the change is not indicated as effective'],
+    run: async (ctx) => {
+      const body = (await ctx.page.locator('body').textContent()) || '';
+      ctx.assert(!/new address is effective/i.test(body), 'page says the new address is effective');
+      const li = changeSteps(ctx).locator('li').filter({ hasText: 'In effect' });
+      const c = (await li.first().getAttribute('class')) || '';
+      ctx.assert(!c.includes('is-done'), 'In effect step is shown as done');
+    },
+  },
+  {
+    patterns: ['a Supervising Principal opens the client list'],
+    run: async (ctx) => {
+      await setRoleUi(ctx, 'Supervising Principal');
+      await ctx.page.getByRole('table').waitFor();
+    },
+  },
+  {
+    patterns: ['the Supervising Principal sees that the change is waiting for their role'],
+    run: async (ctx) => rowWaitingForRole(ctx, 'Supervising Principal'),
+  },
+  {
+    patterns: ['the Tax Operations user sees that the change is waiting for their role'],
+    run: async (ctx) => rowWaitingForRole(ctx, 'Tax Operations'),
+  },
+];
+
 function changeSteps(ctx) {
   return ctx.page
     .getByRole('article', { name: new RegExp(st(ctx).changeId) })
@@ -410,3 +478,4 @@ async function historyEntry(ctx, who, role) {
   }
   return null;
 }
+export default [...base, ...more];
