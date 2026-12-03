@@ -478,4 +478,96 @@ async function historyEntry(ctx, who, role) {
   }
   return null;
 }
-export default [...base, ...more];
+const approveBtn = (ctx) => ctx.page.getByRole('button', { name: 'Approve address change' });
+const openAs = async (ctx, label) => {
+  await setRoleUi(ctx, label);
+  await ctx.page.goto(ctx.baseUrl + `/clients/${st(ctx).clientId}`);
+  await ctx.page.getByRole('article', { name: new RegExp(st(ctx).changeId) }).waitFor();
+};
+const extra = [
+  {
+    patterns: ["a Supervising Principal opens the client's address change"],
+    run: async (ctx) => openAs(ctx, 'Supervising Principal'),
+  },
+  {
+    patterns: ['the Supervising Principal can approve the address change'],
+    run: async (ctx) => {
+      ctx.assert(
+        await approveBtn(ctx).first().isVisible(),
+        'no approve button for Supervising Principal',
+      );
+    },
+  },
+  {
+    patterns: ["a Tax Operations user opens the client's address change"],
+    run: async (ctx) => openAs(ctx, 'Tax Operations'),
+  },
+  {
+    patterns: ['the Tax Operations user can approve the address change'],
+    run: async (ctx) => {
+      ctx.assert(await approveBtn(ctx).first().isVisible(), 'no approve button for Tax Operations');
+    },
+  },
+  {
+    patterns: [
+      "an Advisor, an Operations user, and a Tax Operations user each open the client's address change",
+      "an Advisor, an Operations user, and a Supervising Principal each open the client's address change",
+    ],
+    run: async (ctx, ...args) => {
+      const labels = [
+        'Advisor',
+        'Operations',
+        /Tax/.test(ctx.__lastTitle || '') ? 'Tax Operations' : null,
+      ];
+      st(ctx).others = labels;
+    },
+  },
+  {
+    patterns: ['none of them can approve the address change on the client page'],
+    run: async (ctx) => {
+      const stage = (await latest(ctx)).status;
+      const third =
+        stage === 'PENDING_PRINCIPAL_APPROVAL' ? 'Tax Operations' : 'Supervising Principal';
+      for (const label of ['Advisor', 'Operations', third]) {
+        await openAs(ctx, label);
+        ctx.assert(
+          (await approveBtn(ctx).count()) === 0,
+          `${label} can approve on the client page`,
+        );
+      }
+    },
+  },
+  {
+    patterns: ['the Supervising Principal stage is shown before the Tax Operations stage'],
+    run: async (ctx) => {
+      const t = (await changeSteps(ctx).textContent()) || '';
+      const a = t.indexOf('Supervising Principal');
+      const b = t.indexOf('Tax Operations');
+      ctx.assert(a >= 0 && b > a, `stage order wrong: ${t}`);
+    },
+  },
+  {
+    patterns: ['the Advisor sees that the change takes effect only after both approvals'],
+    run: async (ctx) => {
+      const form = ctx.page.getByRole('region', { name: 'Change mailing address' });
+      const text = (await form.textContent()) || '';
+      ctx.assert(
+        /both/i.test(text) && /effect/i.test(text),
+        `form does not say change takes effect after both approvals: ${text}`,
+      );
+    },
+  },
+  {
+    patterns: [
+      "the client's pending change status identifies Tax Operations approval as the current stage",
+    ],
+    run: async (ctx) => {
+      const c = st(ctx).listResponse.clients.find((x) => x.id === st(ctx).clientId);
+      ctx.assert(
+        c && c.pendingChangeStatus === 'PENDING_TAX_OPERATIONS_APPROVAL',
+        `pending status is ${c && c.pendingChangeStatus}`,
+      );
+    },
+  },
+];
+export default [...base, ...more, ...extra];
