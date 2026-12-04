@@ -189,7 +189,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so ${latest ? approverLabel(latest) : 'a reviewer'} must approve this change. The current address stays effective until then.`,
+          : `The state changes, so ${ROLE_LABELS.SUPERVISING_PRINCIPAL} and ${ROLE_LABELS.TAX_OPERATIONS} must approve this change. The current address stays in effect until both approvals are given.`,
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -201,7 +201,7 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs Supervising Principal and Tax Operations approval.'
     : changesState(current, address)
       ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
@@ -263,8 +263,9 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
-    const principal = change.status === 'PENDING_PRINCIPAL_APPROVAL';
-    const taxOperations = change.status === 'PENDING_TAX_OPERATIONS_APPROVAL';
+    const nextApprover = approverRole(change);
+    const principal = nextApprover === 'SUPERVISING_PRINCIPAL';
+    const taxOperations = nextApprover === 'TAX_OPERATIONS';
     const principalApproval = approvalBy('SUPERVISING_PRINCIPAL');
     const taxApproval = approvalBy('TAX_OPERATIONS');
     steps.push({

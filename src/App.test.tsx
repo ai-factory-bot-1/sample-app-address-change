@@ -31,7 +31,9 @@ describe('client address change', () => {
     await user.type(screen.getByLabelText('ZIP code'), '10166');
     await user.click(screen.getByRole('button', { name: 'Submit address change' }));
 
-    expect(await screen.findByText(/Supervising Principal must approve/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Supervising Principal and Tax Operations must approve/),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
     const card = screen.getByRole('article', { name: 'Address change AC-2' });
     expect(within(card).getByText('Awaiting approval')).toBeInTheDocument();
@@ -84,6 +86,14 @@ describe('client address change', () => {
     expect(within(card).getByText('Priya Shah')).toBeInTheDocument();
     expect(within(card).getByText('Taylor Brooks')).toBeInTheDocument();
     expect(within(card).getByText('Effective')).toBeInTheDocument();
+
+    const mainNav = screen.getByRole('navigation', { name: 'Main' });
+    await user.click(within(mainNav).getByRole('link', { name: 'Clients' }));
+    expect(await screen.findByRole('heading', { name: 'Clients' })).toBeInTheDocument();
+    const row = (await screen.findByText('jordan.lee@example.com')).closest('tr');
+    expect(row).not.toBeNull();
+    expect(within(row!).getByText('None open')).toBeInTheDocument();
+    expect(within(row!).queryByText('Awaiting approval')).not.toBeInTheDocument();
   });
 
   it('shows field errors from the server', async () => {
@@ -137,7 +147,6 @@ describe('account opening', () => {
 describe('acting role', () => {
   it('offers Tax Operations in the Acting as picker and switches the acting user', async () => {
     openApp('/clients');
-    const user = userEvent.setup();
     const picker = await screen.findByLabelText('Acting as');
     expect(within(picker).getByRole('option', { name: 'Tax Operations' })).toBeInTheDocument();
     expect(within(picker).getByRole('option', { name: 'Advisor' })).toBeInTheDocument();
