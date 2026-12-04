@@ -29,6 +29,7 @@ const trenton = { line1: '1 State Street', city: 'Trenton', state: 'NJ', postalC
 const now = '2026-11-23T15:00:00.000Z';
 const advisor = DEMO_USERS.ADVISOR;
 const principal = DEMO_USERS.SUPERVISING_PRINCIPAL;
+const taxOperations = DEMO_USERS.TAX_OPERATIONS;
 
 describe('address validation', () => {
   it('accepts a US address and upper-cases the state', () => {
@@ -96,37 +97,76 @@ describe('proposeAddressChange', () => {
 describe('approveAddressChange', () => {
   const pending = proposeAddressChange(client, newYork, false, { id: 'AC-1', actor: advisor, now });
 
-  it('names the Supervising Principal as the approver of a pending move', () => {
+  it('names the Supervising Principal as the first approver of a pending move', () => {
     expect(approverRole(pending.change)).toBe('SUPERVISING_PRINCIPAL');
     expect(canApproveAddressChange(pending.change, principal)).toBe(true);
     expect(canApproveAddressChange(pending.change, advisor)).toBe(false);
+    expect(canApproveAddressChange(pending.change, taxOperations)).toBe(false);
   });
 
-  it('makes the new address effective when the Supervising Principal approves', () => {
+  it('records the Supervising Principal approval and then waits for Tax Operations', () => {
     const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(result.change.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
+    expect(result.client.effectiveAddress).toEqual(client.effectiveAddress);
+    expect(result.change.history.at(-1)).toMatchObject({
+      actor: 'Priya Shah',
+      role: 'SUPERVISING_PRINCIPAL',
+      action: 'Approved',
+      at: now,
+    });
+    expect(approverRole(result.change)).toBe('TAX_OPERATIONS');
+  });
+
+  it('makes the new address effective when Tax Operations approves after the principal', () => {
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const result = approveAddressChange(first.client, first.change, {
+      actor: taxOperations,
+      now,
+    });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
       'Approved',
+      'Approved',
       'Address effective',
     ]);
+    expect(result.change.history.at(-2)).toMatchObject({
+      actor: 'Riley Chen',
+      role: 'TAX_OPERATIONS',
+      at: now,
+    });
   });
 
-  it('only lets a Supervising Principal approve', () => {
+  it('only lets the role the change is waiting for approve', () => {
     expect(() =>
       approveAddressChange(pending.client, pending.change, { actor: advisor, now }),
     ).toThrow('You need the Supervising Principal role to approve an address change.');
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(() =>
+      approveAddressChange(first.client, first.change, { actor: principal, now }),
+    ).toThrow('You need the Tax Operations role to approve an address change.');
+  });
+
+  it('refuses a second approval from the same person', () => {
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(() =>
+      approveAddressChange(first.client, first.change, {
+        actor: { name: principal.name, role: 'TAX_OPERATIONS' },
+        now,
+      }),
+    ).toThrow(/same person/);
   });
 
   it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
-      actor: principal,
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const approved = approveAddressChange(first.client, first.change, {
+      actor: taxOperations,
       now,
     });
     expect(() =>
-      approveAddressChange(approved.client, approved.change, { actor: principal, now }),
+      approveAddressChange(approved.client, approved.change, { actor: taxOperations, now }),
     ).toThrow(/not waiting/);
   });
 });
