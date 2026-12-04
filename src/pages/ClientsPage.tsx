@@ -12,6 +12,7 @@ import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import { canApproveAddressChange, formatAddress } from '../domain/address.ts';
 import { Link } from '../router.tsx';
+import { ROLE_LABELS } from '../domain/roles.ts';
 import { useSession } from '../session.tsx';
 
 const loadClients = () => api.listClients();
@@ -77,8 +78,8 @@ export function ClientsPage() {
                   pending === 0
                     ? 'Nothing is waiting'
                     : waitingForYou
-                      ? 'Waiting for you'
-                      : 'With the Supervising Principal or Tax Operations',
+                      ? `Waiting for ${ROLE_LABELS[actor.role]}`
+                      : 'Waiting for another approver',
                 needsPerson: true,
               },
               {
