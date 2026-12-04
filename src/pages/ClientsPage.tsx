@@ -10,8 +10,7 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { approverRole, canApproveAddressChange, formatAddress } from '../domain/address.ts';
-import { ROLE_LABELS } from '../domain/roles.ts';
+import { canApproveAddressChange, formatAddress } from '../domain/address.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -192,17 +191,7 @@ export function ClientsPage() {
                         </td>
                         <td>
                           {client.pendingChangeStatus ? (
-                            <>
-                              <StatusBadge status={client.pendingChangeStatus} />
-                              <span className="cell-sub">
-                                {canApproveAddressChange(
-                                  { status: client.pendingChangeStatus },
-                                  actor,
-                                )
-                                  ? 'Waiting for you'
-                                  : `Waiting for ${ROLE_LABELS[approverRole({ status: client.pendingChangeStatus })!]}`}
-                              </span>
-                            </>
+                            <StatusBadge status={client.pendingChangeStatus} />
                           ) : (
                             <span className="cell-sub">None open</span>
                           )}

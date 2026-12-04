@@ -16,7 +16,6 @@ sources:
   - src/components/openRow.ts
   - src/domain/accountOpening.ts
   - src/domain/address.ts
-  - src/domain/roles.ts
   - src/domain/types.ts
   - src/format.ts
   - src/pages/ClientPage.tsx
@@ -84,20 +83,14 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B03
-    description: The client list shows client details and the status of each open address change, including who is expected to approve it.
+    description: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
     criteria:
       - given: Clients are loaded
         when: The table renders
-        then: Each row shows an avatar with initials, the name as a link, email, client ID, account number and account type, street and city, state and ZIP, and a chevron.
-      - given: A client has a pending address change
+        then: Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron.
+      - given: A client has a pending change
         when: The row renders
         then: The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge.
-      - given: A client has a pending change that the acting role can approve
-        when: The row renders
-        then: The Address change column says 'Waiting for you'.
-      - given: A client has a pending change that the acting role cannot approve
-        when: The row renders
-        then: The Address change column says 'Waiting for' followed by the label of the role responsible for the current stage.
       - given: A client has no pending change
         when: The row renders
         then: The Address change column shows 'None open'.
@@ -106,13 +99,6 @@ behaviors:
         - path: src/pages/ClientsPage.tsx
           symbols:
             - ClientsPage
-        - path: src/domain/address.ts
-          symbols:
-            - approverRole
-            - canApproveAddressChange
-        - path: src/domain/roles.ts
-          symbols:
-            - ROLE_LABELS
         - path: src/components/Avatar.tsx
           symbols:
             - Avatar
@@ -422,15 +408,13 @@ Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Summary.tsx` 
 
 Tests: none yet
 
-### CAP-CLIENTS-B03: The client list shows client details and the status of each open address change, including who is expected to approve it.
+### CAP-CLIENTS-B03: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
 
-- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, email, client ID, account number and account type, street and city, state and ZIP, and a chevron..
-- **Given** A client has a pending address change, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge..
-- **Given** A client has a pending change that the acting role can approve, **when** The row renders, **then** The Address change column says 'Waiting for you'..
-- **Given** A client has a pending change that the acting role cannot approve, **when** The row renders, **then** The Address change column says 'Waiting for' followed by the label of the role responsible for the current stage..
+- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron..
+- **Given** A client has a pending change, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge..
 - **Given** A client has no pending change, **when** The row renders, **then** The Address change column shows 'None open'..
 
-Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/domain/address.ts` (`approverRole`, `canApproveAddressChange`), `src/domain/roles.ts` (`ROLE_LABELS`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
+Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
 
 Tests: none yet
 
@@ -585,7 +569,6 @@ Tests: none yet
 - `src/components/openRow.ts`
 - `src/domain/accountOpening.ts`
 - `src/domain/address.ts`
-- `src/domain/roles.ts`
 - `src/domain/types.ts`
 - `src/format.ts`
 - `src/pages/ClientPage.tsx`
