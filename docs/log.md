@@ -16,3 +16,10 @@ Capabilities: CAP-ACCOUNT, CAP-ADDRESS, CAP-CLIENTS, CAP-ROLES, CAP-SEARCH
 Added: none
 Removed: none
 Removed behaviors: none
+
+## [2026-12-04] update | ai-factory-bot-1/sample-app-address-change
+Commit: c73831e50ea860574c65523e63d3ce3b89fab13b
+Capabilities: CAP-ADDRESS, CAP-CLIENTS, CAP-ROLES
+Added: none
+Removed: none
+Removed behaviors: none
