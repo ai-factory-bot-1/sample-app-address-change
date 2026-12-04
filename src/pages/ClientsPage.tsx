@@ -10,7 +10,9 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
+import { approverRole, canApproveAddressChange, formatAddress } from '../domain/address.ts';
+import { ROLE_LABELS } from '../domain/roles.ts';
+import type { Actor, AddressChangeStatus } from '../domain/types.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -21,9 +23,18 @@ export function ClientsPage() {
   const { data, error } = useResource('clients', loadClients);
 
   const clients = data?.clients ?? [];
-  const pending = clients.filter((c) => c.pendingChangeStatus).length;
+  const pendingClients = clients.filter((c) => c.pendingChangeStatus);
+  const pending = pendingClients.length;
+  const pendingStatuses = pendingClients.map((c) => c.pendingChangeStatus);
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = actor.role === 'SUPERVISING_PRINCIPAL';
+  const waitingForYou = clients.some(
+    (client) =>
+      client.pendingChangeStatus &&
+      canApproveAddressChange({ status: client.pendingChangeStatus }, actor),
+  );
+  const waitingNote = pendingStatuses.includes('PENDING_TAX_OPERATIONS_APPROVAL')
+    ? 'With Tax Operations'
+    : 'With the Supervising Principal';
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -73,9 +84,9 @@ export function ClientsPage() {
                 note:
                   pending === 0
                     ? 'Nothing is waiting'
-                    : approver
+                    : waitingForYou
                       ? 'Waiting for you'
-                      : 'With the Supervising Principal',
+                      : waitingNote,
                 needsPerson: true,
               },
               {
@@ -188,7 +199,12 @@ export function ClientsPage() {
                         </td>
                         <td>
                           {client.pendingChangeStatus ? (
-                            <StatusBadge status={client.pendingChangeStatus} />
+                            <>
+                              <StatusBadge status={client.pendingChangeStatus} />
+                              <span className="cell-sub">
+                                {waitingLabel(client.pendingChangeStatus, actor)}
+                              </span>
+                            </>
                           ) : (
                             <span className="cell-sub">None open</span>
                           )}
@@ -207,4 +223,13 @@ export function ClientsPage() {
       )}
     </div>
   );
+}
+
+/** Who a pending address change is waiting for, from the current user's point of view. */
+function waitingLabel(status: AddressChangeStatus, actor: Actor): string {
+  const role = approverRole({ status });
+  if (!role) return '';
+  return canApproveAddressChange({ status }, actor)
+    ? 'Waiting for you'
+    : `Waiting for ${ROLE_LABELS[role]}`;
 }

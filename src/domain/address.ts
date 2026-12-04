@@ -35,9 +35,13 @@ export const addressSchema = z.object({
     .regex(/^\d{5}$/, 'Enter a 5-digit ZIP code'),
 });
 
+/** Roles that approve an out-of-state address change, in order. */
+export const APPROVAL_ORDER: Role[] = ['SUPERVISING_PRINCIPAL', 'TAX_OPERATIONS'];
+
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_OPERATIONS_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
@@ -46,12 +50,26 @@ export function isPending(change: AddressChange): boolean {
 }
 
 /** The role that must approve this change next, or undefined when nothing is waiting. */
-export function approverRole(change: AddressChange): Role | undefined {
+export function approverRole(change: Pick<AddressChange, 'status'>): Role | undefined {
   return APPROVER_FOR_STATUS[change.status];
 }
 
+/** Index into APPROVAL_ORDER of the stage waiting for approval, or -1 when none. */
+export function approvalStage(change: Pick<AddressChange, 'status'>): number {
+  const role = approverRole(change);
+  return role ? APPROVAL_ORDER.indexOf(role) : -1;
+}
+
+/** True when the change is waiting on its final approval stage. */
+export function isFinalApprovalStage(change: Pick<AddressChange, 'status'>): boolean {
+  return approvalStage(change) === APPROVAL_ORDER.length - 1;
+}
+
 /** True when `actor` is the one who can approve this change now. */
-export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
+export function canApproveAddressChange(
+  change: Pick<AddressChange, 'status'>,
+  actor: Actor,
+): boolean {
   return approverRole(change) === actor.role;
 }
 
@@ -149,14 +167,17 @@ export function proposeAddressChange(
           actor: 'System',
           role: 'SYSTEM',
           action: 'Sent for approval',
-          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval required.`,
+          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal and Tax Operations approval required.`,
         },
       ],
     },
   };
 }
 
-/** The Supervising Principal approves a pending state change; the new address becomes effective. */
+/**
+ * A pending state change is approved by the Supervising Principal first and then by
+ * Tax Operations. The new address only becomes effective after the second approval.
+ */
 export function approveAddressChange(
   client: Client,
   change: AddressChange,
@@ -171,6 +192,37 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
+
+  if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
+    return {
+      client,
+      change: {
+        ...change,
+        status: 'PENDING_TAX_OPERATIONS_APPROVAL',
+        history: [
+          ...change.history,
+          {
+            at: now,
+            actor: actor.name,
+            role: actor.role,
+            action: 'Approved',
+            detail: 'Supervising Principal approved the change. Tax Operations approval is next.',
+          },
+        ],
+      },
+    };
+  }
+
+  const first = change.history.find(
+    (event) => event.action === 'Approved' && event.role === 'SUPERVISING_PRINCIPAL',
+  );
+  if (first && first.actor.trim().toLowerCase() === actor.name.trim().toLowerCase()) {
+    throw new DomainError(
+      'FORBIDDEN',
+      'Tax Operations approval must come from a different person than the Supervising Principal approval.',
+    );
+  }
+
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
     change: {
@@ -183,14 +235,14 @@ export function approveAddressChange(
           actor: actor.name,
           role: actor.role,
           action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
+          detail: 'Tax Operations approved the change.',
         },
         {
           at: now,
           actor: 'System',
           role: 'SYSTEM',
           action: 'Address effective',
-          detail: 'The new address is effective.',
+          detail: 'Both approvals are complete. The new address is effective.',
         },
       ],
     },

@@ -20,7 +20,7 @@ beforeEach(() => {
 });
 
 describe('client address change', () => {
-  it('sends a move to another state for approval, then applies it once approved', async () => {
+  it('waits for Tax Operations after the Principal approves, then applies the change', async () => {
     openApp('/clients/C-1001');
     const user = userEvent.setup();
     expect(await screen.findByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
@@ -31,7 +31,9 @@ describe('client address change', () => {
     await user.type(screen.getByLabelText('ZIP code'), '10166');
     await user.click(screen.getByRole('button', { name: 'Submit address change' }));
 
-    expect(await screen.findByText(/Supervising Principal must approve/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Supervising Principal then Tax Operations must approve/),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
     const card = screen.getByRole('article', { name: 'Address change AC-2' });
     expect(within(card).getByText('Awaiting approval')).toBeInTheDocument();
@@ -40,10 +42,46 @@ describe('client address change', () => {
     await actAs('Supervising Principal');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
 
+    const firstResult = await screen.findByText(/now waits for Tax Operations approval/);
+    expect(firstResult).toHaveTextContent('The new address is not yet effective.');
+    expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
+    const taxStep = within(card).getByText('Tax Operations approval').closest('li');
+    expect(taxStep).toHaveAttribute('aria-current', 'step');
+    expect(within(card).getByText('In effect').closest('li')).not.toHaveAttribute('aria-current');
+
+    await actAs('Tax Operations');
+    await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+
     expect(await screen.findByText('Approved. The new address is effective.')).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent(
       '200 Park Avenue, New York, NY 10166',
     );
+    expect(within(card).getByText('In effect').closest('li')).toHaveClass('is-done');
+  });
+
+  it('shows only a note when the current role cannot approve at this stage', async () => {
+    openApp('/clients/C-1001');
+    const user = userEvent.setup();
+    await screen.findByTestId('effective-address');
+    await user.type(screen.getByLabelText('Street address'), '200 Park Avenue');
+    await user.type(screen.getByLabelText('City'), 'New York');
+    await user.selectOptions(screen.getByLabelText('State'), 'NY');
+    await user.type(screen.getByLabelText('ZIP code'), '10166');
+    await user.click(screen.getByRole('button', { name: 'Submit address change' }));
+    const card = await screen.findByRole('article', { name: 'Address change AC-2' });
+
+    await actAs('Tax Operations');
+    expect(within(card).queryByRole('button', { name: 'Approve address change' })).toBeNull();
+    expect(
+      within(card).getByText(/Waiting for Supervising Principal approval/),
+    ).toBeInTheDocument();
+
+    await actAs('Supervising Principal');
+    await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+    await screen.findByText(/now waits for Tax Operations approval/);
+
+    expect(within(card).queryByRole('button', { name: 'Approve address change' })).toBeNull();
+    expect(within(card).getByText(/Waiting for Tax Operations approval/)).toBeInTheDocument();
   });
 
   it('shows field errors from the server', async () => {
@@ -91,5 +129,15 @@ describe('account opening', () => {
     expect(await screen.findByText('Account opened')).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'View client C-1005' }));
     expect(await screen.findByTestId('effective-address')).toHaveTextContent('New York, NY 10036');
+  });
+});
+
+describe('acting-as roles', () => {
+  it('offers Tax Operations and shows its own demo user', async () => {
+    openApp('/clients');
+    await actAs('Tax Operations');
+    expect(screen.getByLabelText('Acting as')).toHaveValue('TAX_OPERATIONS');
+    expect(screen.getByText('Taylor Brooks')).toBeInTheDocument();
+    expect(screen.getByText('TB')).toBeInTheDocument();
   });
 });
