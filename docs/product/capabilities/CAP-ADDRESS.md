@@ -1,7 +1,7 @@
 ---
 id: CAP-ADDRESS
 title: Address changes
-description: An advisor proposes a new mailing address for a client. A same-state change is effective at once. A move to another state flags two tax documents and waits for Supervising Principal approval.
+description: An advisor proposes a new mailing address for a client. A same-state change is effective at once. A move to another state flags two tax documents and waits for Supervising Principal approval followed by Tax Operations approval.
 sources:
   - server/api.ts
   - src/api/client.ts
@@ -59,7 +59,7 @@ behaviors:
           name: makes a same-state change effective at once and leaves nothing pending
     provenance: inferred
   - id: CAP-ADDRESS-B02
-    description: The system holds a move to another state for Supervising Principal approval and flags two tax documents. The current address stays in effect.
+    description: The system holds a move to another state for approval and flags two tax documents. The current address stays in effect.
     criteria:
       - given: A client lives in NJ and the actor is an Advisor
         when: The advisor submits a valid address in NY
@@ -67,10 +67,10 @@ behaviors:
       - given: A state change was submitted
         when: The change is read
         then: flaggedDocuments holds 'State tax residency certification' and 'State withholding election form'.
-      - given: A change is pending
+      - given: A change is awaiting its first approval
         when: The client list is loaded
-        then: That client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL.
-      - given: A change is pending
+        then: The client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL.
+      - given: A change is awaiting its first approval
         when: The client page is shown
         then: The change card shows 'Awaiting approval', the flagged documents under 'Tax documents that may be affected', and a note that the current address stays in effect.
     evidence:
@@ -102,43 +102,41 @@ behaviors:
           name: sends a move to another state for approval, then applies it once approved
     provenance: inferred
   - id: CAP-ADDRESS-B03
-    description: The system makes the proposed address effective when a Supervising Principal approves a pending change, and appends the approval to the change history.
+    description: The system keeps an out-of-state change pending after Supervising Principal approval and makes it effective after Tax Operations approval. It records both approvals in the change history.
     criteria:
-      - given: A change is pending and the actor is a Supervising Principal
-        when: The principal approves it
-        then: The API returns 200, the change status is EFFECTIVE, and the client's effective address is the proposed address.
-      - given: A pending change is approved
+      - given: A change is awaiting Supervising Principal approval
+        when: A Supervising Principal approves it
+        then: The API returns 200, the status becomes PENDING_TAX_OPERATIONS_APPROVAL, and the client's effective address remains unchanged.
+      - given: A change is awaiting Tax Operations approval after the principal approved it
+        when: A different person acting as Tax Operations approves it
+        then: The API returns 200, the change becomes EFFECTIVE, and the proposed address becomes the client's effective address.
+      - given: Both approvals have been recorded
         when: The history is read
-        then: It reads 'Address change requested', 'Sent for approval', 'Approved', 'Address effective', in that order. Earlier entries are not changed.
-      - given: The principal is on the client page
-        when: They click 'Approve address change'
-        then: A toast 'Change AC-n approved' and the notice 'Approved. The new address is effective.' appear, and the mailing address shows the new address.
+        then: Its actions are 'Address change requested', 'Sent for approval', 'Approved', 'Approved', and 'Address effective', in that order. Each approval records the approver's name, role and time, and earlier entries remain unchanged.
     evidence:
       code:
         - path: src/domain/address.ts
           symbols:
             - approveAddressChange
+            - approverRole
+            - APPROVER_FOR_STATUS
+        - path: src/domain/types.ts
+          symbols:
+            - AddressChange
+            - AddressChangeStatus
+            - AuditEvent
         - path: server/api.ts
           symbols:
             - createApi
             - clientView
-        - path: src/pages/ClientPage.tsx
-          symbols:
-            - AddressChangeCard
-            - ClientPage
         - path: src/components/History.tsx
           symbols:
             - History
-        - path: src/components/Toast.tsx
-          symbols:
-            - ToastProvider
-            - useToast
-        - path: src/api/client.ts
-          symbols:
-            - api
       tests:
         - path: src/domain/address.test.ts
-          name: makes the new address effective when the Supervising Principal approves
+          name: keeps the change pending for Tax Operations after the principal approves
+        - path: src/domain/address.test.ts
+          name: makes the new address effective when Tax Operations approves
         - path: server/api.test.ts
           name: holds a New Jersey to New York move until the Supervising Principal approves
         - path: src/App.test.tsx
@@ -185,17 +183,23 @@ behaviors:
           name: only lets an Advisor propose a change
     provenance: inferred
   - id: CAP-ADDRESS-B05
-    description: The system lets only a Supervising Principal approve a pending address change. Other roles are refused and see a locked note.
+    description: The system requires a Supervising Principal for the first approval and Tax Operations for the second, and shows the approval control to the role needed at the current stage.
     criteria:
-      - given: A change is pending and the actor is an Advisor
-        when: They post the approval
+      - given: A change is awaiting Supervising Principal approval
+        when: An Advisor posts an approval
         then: The API returns 403 with 'You need the Supervising Principal role to approve an address change.'
-      - given: A change is pending and the acting role is not Supervising Principal
+      - given: A change is awaiting Tax Operations approval
+        when: A Supervising Principal posts an approval
+        then: The approval is refused because the Tax Operations role is required.
+      - given: A change is pending and the acting role is not the role required at that stage
         when: The change card is shown
-        then: There is no approve button. A locked note reads 'Waiting for a Supervising Principal. Switch role in the top bar to approve.'
-      - given: A change is pending and the acting role is Supervising Principal
+        then: There is no approve button and a locked note identifies the role being awaited.
+      - given: A change is pending and the acting role is the role required at that stage
         when: The change card is shown
-        then: The card shows 'Approve this change?' and the button 'Approve address change'. The step caption reads 'Needs you'.
+        then: The card shows 'Approve this change?' and 'Approve address change', and the current step caption reads 'Needs you'.
+      - given: A Supervising Principal can approve the first stage
+        when: The approval control is shown
+        then: It says Tax Operations must also approve before the new address takes effect.
     evidence:
       code:
         - path: src/domain/address.ts
@@ -203,6 +207,7 @@ behaviors:
             - approverRole
             - canApproveAddressChange
             - approveAddressChange
+            - APPROVER_FOR_STATUS
         - path: src/domain/roles.ts
           symbols:
             - requireRole
@@ -224,14 +229,18 @@ behaviors:
           name: only lets a Supervising Principal approve
         - path: src/domain/address.test.ts
           name: names the Supervising Principal as the approver of a pending move
+        - path: src/domain/address.test.ts
+          name: keeps the change pending for Tax Operations after the principal approves
+        - path: src/App.test.tsx
+          name: sends a move to another state for approval, then applies it once approved
     provenance: inferred
   - id: CAP-ADDRESS-B06
     description: The system refuses to approve an address change that is not waiting for approval.
     criteria:
       - given: A change is already EFFECTIVE
-        when: A Supervising Principal approves it again
+        when: Tax Operations approves it again
         then: The API returns 409 CONFLICT with 'This address change is not waiting for approval.'
-      - given: An approval id does not match any change
+      - given: An approval ID does not match any change
         when: The approval is posted
         then: The API returns 404 NOT_FOUND.
     evidence:
@@ -396,14 +405,14 @@ behaviors:
           name: returns 404 for an unknown client
     provenance: inferred
   - id: CAP-ADDRESS-B11
-    description: The system shows the advisor, before they submit, whether the change takes effect at once or waits for approval.
+    description: The system tells the advisor before submission whether the change takes effect immediately or needs two approvals.
     criteria:
       - given: The advisor has not chosen a state
         when: The form is shown
-        then: The hint reads 'A move to another state needs Supervising Principal approval.'
+        then: The hint reads 'A move to another state needs approval first by a Supervising Principal and then by Tax Operations.'
       - given: The advisor picks a state different from the current one
         when: The hint updates
-        then: It reads 'Moves from X to Y. This change waits for approval before it takes effect.'
+        then: It reads 'Moves from X to Y. This change needs approval first by a Supervising Principal and then by Tax Operations before it takes effect.'
       - given: The advisor picks the same state as the current one
         when: The hint updates
         then: It reads 'Stays in X. This change takes effect as soon as you submit.'
@@ -418,17 +427,20 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-ADDRESS-B12
-    description: The system shows each address change as a card with status, progress steps, old and new address, flagged documents and its audit history.
+    description: The system shows each address change as a card with status, progress steps, old and new address, flagged documents and audit history.
     criteria:
       - given: A client has address changes
         when: The client page is shown
-        then: Each change is an article named 'Address change AC-n' with its id, a title ('Move to another state' or 'Same-state change'), the requester and time, a status badge, Steps, 'Was' and 'New' addresses, and a history.
-      - given: A change is pending
+        then: Each change is an article named 'Address change AC-n' with its ID, title, requester and time, status badge, steps, 'Was' and 'New' addresses, and history.
+      - given: An out-of-state change awaits the principal
         when: The steps are shown
-        then: "'Requested' is done, 'Principal approval' is current, and 'In effect' is upcoming."
-      - given: A state-change card is approved
+        then: "'Requested' is done, 'Principal approval' is current, 'Tax Operations approval' is upcoming with 'After principal approval', and 'In effect' is upcoming."
+      - given: An out-of-state change awaits Tax Operations
+        when: The card is shown
+        then: The badge reads 'Awaiting Tax Operations', the principal step is done with the approver's name, the Tax Operations step is current, and 'In effect' is upcoming.
+      - given: An out-of-state change is effective
         when: The steps are shown
-        then: All steps are done, and 'Principal approval' shows the approver's name.
+        then: Both approval steps are done and show their respective approvers' names.
       - given: A change has flagged documents
         when: The card is shown
         then: Each flagged document name is listed.
@@ -467,14 +479,20 @@ behaviors:
           name: sends a move to another state for approval, then applies it once approved
     provenance: inferred
   - id: CAP-ADDRESS-B13
-    description: The system confirms each submit or approval with a toast and a page notice, and shows API errors in a notice without losing the form.
+    description: The system confirms submissions and approvals with a toast and notice, and shows API errors without losing the form.
     criteria:
       - given: An advisor submits a same-state change
         when: The API succeeds
         then: A toast 'Address updated' and the notice 'The new address is effective.' appear, the form is cleared, and the page scrolls to the top.
       - given: An advisor submits a move to another state
         when: The API succeeds
-        then: A toast 'Change AC-n submitted' appears. The notice says the state changes, so a Supervising Principal must approve, and the current address stays effective until then.
+        then: A toast 'Change AC-n submitted' appears and the notice says the current address stays effective while approval is required.
+      - given: A Supervising Principal approves an out-of-state change
+        when: The API succeeds
+        then: A toast 'Change AC-n approved' appears and the notice reads 'Supervising Principal approval recorded. Tax Operations approval is still required before the new address is effective.'
+      - given: Tax Operations approves the second stage
+        when: The API succeeds
+        then: The notice reads 'Approved. The new address is effective.'
       - given: A submit or approval fails
         when: The API returns an error
         then: The error message shows in an error notice. For a submit, the typed address stays in the form and field errors show next to their fields.
@@ -491,7 +509,6 @@ behaviors:
             - AddressChangeForm
             - AddressChangeCard
             - ClientPage
-            - approverLabel
         - path: src/components/Toast.tsx
           symbols:
             - ToastProvider
@@ -555,15 +572,37 @@ behaviors:
         - path: server/api.test.ts
           name: returns field errors for an invalid address and saves nothing
     provenance: inferred
+  - id: CAP-ADDRESS-B15
+    description: The system rejects Tax Operations approval when the actor's name matches the Supervising Principal approver's name.
+    criteria:
+      - given: A change awaits Tax Operations approval and has a Supervising Principal approval in its history
+        when: An actor with role TAX_OPERATIONS and the same name as that approver posts approval
+        then: The API returns 403 FORBIDDEN with 'Tax Operations approval must come from a different person than the Supervising Principal.' and the change remains pending.
+    evidence:
+      code:
+        - path: src/domain/address.ts
+          symbols:
+            - approveAddressChange
+        - path: src/domain/errors.ts
+          symbols:
+            - DomainError
+        - path: server/api.ts
+          symbols:
+            - createApi
+            - STATUS
+      tests:
+        - path: src/domain/address.test.ts
+          name: keeps the change pending for Tax Operations after the principal approves
+    provenance: inferred
 ---
 
 # Address changes
 
-An advisor proposes a new mailing address for a client. A same-state change is effective at once. A move to another state flags two tax documents and waits for Supervising Principal approval.
+An advisor proposes a new mailing address for a client. A same-state change is effective at once. A move to another state flags two tax documents and waits for Supervising Principal approval followed by Tax Operations approval.
 
 ## Purpose
 
-Advisors change a client's mailing address, and Supervising Principals approve moves to another state. The system keeps the address on record correct and leaves a history of each change.
+Advisors change a client's mailing address. Supervising Principals and Tax Operations approve moves to another state. The system keeps the effective address and a history of each change.
 
 ## Behaviors
 
@@ -577,26 +616,26 @@ Code: `src/domain/address.ts` (`proposeAddressChange`, `changesState`, `formatAd
 
 Tests: `src/domain/address.test.ts`: "makes a same-state address effective immediately"; `src/domain/address.test.ts`: "compares states without case or spaces"; `server/api.test.ts`: "makes a same-state change effective at once and leaves nothing pending"
 
-### CAP-ADDRESS-B02: The system holds a move to another state for Supervising Principal approval and flags two tax documents. The current address stays in effect.
+### CAP-ADDRESS-B02: The system holds a move to another state for approval and flags two tax documents. The current address stays in effect.
 
 - **Given** A client lives in NJ and the actor is an Advisor, **when** The advisor submits a valid address in NY, **then** The API returns 201, the change has status PENDING_PRINCIPAL_APPROVAL, and the client's effective address is still the NJ address..
 - **Given** A state change was submitted, **when** The change is read, **then** flaggedDocuments holds 'State tax residency certification' and 'State withholding election form'..
-- **Given** A change is pending, **when** The client list is loaded, **then** That client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL..
-- **Given** A change is pending, **when** The client page is shown, **then** The change card shows 'Awaiting approval', the flagged documents under 'Tax documents that may be affected', and a note that the current address stays in effect..
+- **Given** A change is awaiting its first approval, **when** The client list is loaded, **then** The client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL..
+- **Given** A change is awaiting its first approval, **when** The client page is shown, **then** The change card shows 'Awaiting approval', the flagged documents under 'Tax documents that may be affected', and a note that the current address stays in effect..
 
 Code: `src/domain/address.ts` (`proposeAddressChange`, `changesState`, `STATE_CHANGE_DOCUMENTS`, `isPending`), `server/api.ts` (`createApi`), `src/pages/ClientPage.tsx` (`ClientPage`, `AddressChangeCard`, `changeSteps`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`)
 
 Tests: `src/domain/address.test.ts`: "holds a change of state for Supervising Principal approval and flags tax documents"; `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
-### CAP-ADDRESS-B03: The system makes the proposed address effective when a Supervising Principal approves a pending change, and appends the approval to the change history.
+### CAP-ADDRESS-B03: The system keeps an out-of-state change pending after Supervising Principal approval and makes it effective after Tax Operations approval. It records both approvals in the change history.
 
-- **Given** A change is pending and the actor is a Supervising Principal, **when** The principal approves it, **then** The API returns 200, the change status is EFFECTIVE, and the client's effective address is the proposed address..
-- **Given** A pending change is approved, **when** The history is read, **then** It reads 'Address change requested', 'Sent for approval', 'Approved', 'Address effective', in that order. Earlier entries are not changed..
-- **Given** The principal is on the client page, **when** They click 'Approve address change', **then** A toast 'Change AC-n approved' and the notice 'Approved. The new address is effective.' appear, and the mailing address shows the new address..
+- **Given** A change is awaiting Supervising Principal approval, **when** A Supervising Principal approves it, **then** The API returns 200, the status becomes PENDING_TAX_OPERATIONS_APPROVAL, and the client's effective address remains unchanged..
+- **Given** A change is awaiting Tax Operations approval after the principal approved it, **when** A different person acting as Tax Operations approves it, **then** The API returns 200, the change becomes EFFECTIVE, and the proposed address becomes the client's effective address..
+- **Given** Both approvals have been recorded, **when** The history is read, **then** Its actions are 'Address change requested', 'Sent for approval', 'Approved', 'Approved', and 'Address effective', in that order. Each approval records the approver's name, role and time, and earlier entries remain unchanged..
 
-Code: `src/domain/address.ts` (`approveAddressChange`), `server/api.ts` (`createApi`, `clientView`), `src/pages/ClientPage.tsx` (`AddressChangeCard`, `ClientPage`), `src/components/History.tsx` (`History`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`), `src/api/client.ts` (`api`)
+Code: `src/domain/address.ts` (`approveAddressChange`, `approverRole`, `APPROVER_FOR_STATUS`), `src/domain/types.ts` (`AddressChange`, `AddressChangeStatus`, `AuditEvent`), `server/api.ts` (`createApi`, `clientView`), `src/components/History.tsx` (`History`)
 
-Tests: `src/domain/address.test.ts`: "makes the new address effective when the Supervising Principal approves"; `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
+Tests: `src/domain/address.test.ts`: "keeps the change pending for Tax Operations after the principal approves"; `src/domain/address.test.ts`: "makes the new address effective when Tax Operations approves"; `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
 ### CAP-ADDRESS-B04: The system lets only an Advisor propose an address change, and checks the role before it validates the address.
 
@@ -608,20 +647,22 @@ Code: `server/api.ts` (`createApi`, `readActor`, `actorSchema`, `actorBodySchema
 
 Tests: `server/api.test.ts`: "checks the role before validating the address (403, not 400)"; `src/domain/address.test.ts`: "only lets an Advisor propose a change"
 
-### CAP-ADDRESS-B05: The system lets only a Supervising Principal approve a pending address change. Other roles are refused and see a locked note.
+### CAP-ADDRESS-B05: The system requires a Supervising Principal for the first approval and Tax Operations for the second, and shows the approval control to the role needed at the current stage.
 
-- **Given** A change is pending and the actor is an Advisor, **when** They post the approval, **then** The API returns 403 with 'You need the Supervising Principal role to approve an address change.'.
-- **Given** A change is pending and the acting role is not Supervising Principal, **when** The change card is shown, **then** There is no approve button. A locked note reads 'Waiting for a Supervising Principal. Switch role in the top bar to approve.'.
-- **Given** A change is pending and the acting role is Supervising Principal, **when** The change card is shown, **then** The card shows 'Approve this change?' and the button 'Approve address change'. The step caption reads 'Needs you'..
+- **Given** A change is awaiting Supervising Principal approval, **when** An Advisor posts an approval, **then** The API returns 403 with 'You need the Supervising Principal role to approve an address change.'.
+- **Given** A change is awaiting Tax Operations approval, **when** A Supervising Principal posts an approval, **then** The approval is refused because the Tax Operations role is required..
+- **Given** A change is pending and the acting role is not the role required at that stage, **when** The change card is shown, **then** There is no approve button and a locked note identifies the role being awaited..
+- **Given** A change is pending and the acting role is the role required at that stage, **when** The change card is shown, **then** The card shows 'Approve this change?' and 'Approve address change', and the current step caption reads 'Needs you'..
+- **Given** A Supervising Principal can approve the first stage, **when** The approval control is shown, **then** It says Tax Operations must also approve before the new address takes effect..
 
-Code: `src/domain/address.ts` (`approverRole`, `canApproveAddressChange`, `approveAddressChange`), `src/domain/roles.ts` (`requireRole`), `src/pages/ClientPage.tsx` (`AddressChangeCard`, `approverLabel`, `changeSteps`), `src/components/PageState.tsx` (`Locked`), `server/api.ts` (`createApi`)
+Code: `src/domain/address.ts` (`approverRole`, `canApproveAddressChange`, `approveAddressChange`, `APPROVER_FOR_STATUS`), `src/domain/roles.ts` (`requireRole`), `src/pages/ClientPage.tsx` (`AddressChangeCard`, `approverLabel`, `changeSteps`), `src/components/PageState.tsx` (`Locked`), `server/api.ts` (`createApi`)
 
-Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"; `src/domain/address.test.ts`: "names the Supervising Principal as the approver of a pending move"
+Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"; `src/domain/address.test.ts`: "names the Supervising Principal as the approver of a pending move"; `src/domain/address.test.ts`: "keeps the change pending for Tax Operations after the principal approves"; `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
 ### CAP-ADDRESS-B06: The system refuses to approve an address change that is not waiting for approval.
 
-- **Given** A change is already EFFECTIVE, **when** A Supervising Principal approves it again, **then** The API returns 409 CONFLICT with 'This address change is not waiting for approval.'.
-- **Given** An approval id does not match any change, **when** The approval is posted, **then** The API returns 404 NOT_FOUND..
+- **Given** A change is already EFFECTIVE, **when** Tax Operations approves it again, **then** The API returns 409 CONFLICT with 'This address change is not waiting for approval.'.
+- **Given** An approval ID does not match any change, **when** The approval is posted, **then** The API returns 404 NOT_FOUND..
 
 Code: `src/domain/address.ts` (`approveAddressChange`, `approverRole`, `APPROVER_FOR_STATUS`), `server/api.ts` (`createApi`, `STATUS`), `src/domain/errors.ts` (`DomainError`, `DomainErrorCode`)
 
@@ -667,21 +708,22 @@ Code: `server/api.ts` (`createApi`, `clientView`), `src/api/contract.ts` (`Clien
 
 Tests: `server/api.test.ts`: "returns 404 for an unknown client"
 
-### CAP-ADDRESS-B11: The system shows the advisor, before they submit, whether the change takes effect at once or waits for approval.
+### CAP-ADDRESS-B11: The system tells the advisor before submission whether the change takes effect immediately or needs two approvals.
 
-- **Given** The advisor has not chosen a state, **when** The form is shown, **then** The hint reads 'A move to another state needs Supervising Principal approval.'.
-- **Given** The advisor picks a state different from the current one, **when** The hint updates, **then** It reads 'Moves from X to Y. This change waits for approval before it takes effect.'.
+- **Given** The advisor has not chosen a state, **when** The form is shown, **then** The hint reads 'A move to another state needs approval first by a Supervising Principal and then by Tax Operations.'.
+- **Given** The advisor picks a state different from the current one, **when** The hint updates, **then** It reads 'Moves from X to Y. This change needs approval first by a Supervising Principal and then by Tax Operations before it takes effect.'.
 - **Given** The advisor picks the same state as the current one, **when** The hint updates, **then** It reads 'Stays in X. This change takes effect as soon as you submit.'.
 
 Code: `src/pages/ClientPage.tsx` (`AddressChangeForm`), `src/domain/address.ts` (`changesState`)
 
 Tests: none yet
 
-### CAP-ADDRESS-B12: The system shows each address change as a card with status, progress steps, old and new address, flagged documents and its audit history.
+### CAP-ADDRESS-B12: The system shows each address change as a card with status, progress steps, old and new address, flagged documents and audit history.
 
-- **Given** A client has address changes, **when** The client page is shown, **then** Each change is an article named 'Address change AC-n' with its id, a title ('Move to another state' or 'Same-state change'), the requester and time, a status badge, Steps, 'Was' and 'New' addresses, and a history..
-- **Given** A change is pending, **when** The steps are shown, **then** 'Requested' is done, 'Principal approval' is current, and 'In effect' is upcoming..
-- **Given** A state-change card is approved, **when** The steps are shown, **then** All steps are done, and 'Principal approval' shows the approver's name..
+- **Given** A client has address changes, **when** The client page is shown, **then** Each change is an article named 'Address change AC-n' with its ID, title, requester and time, status badge, steps, 'Was' and 'New' addresses, and history..
+- **Given** An out-of-state change awaits the principal, **when** The steps are shown, **then** 'Requested' is done, 'Principal approval' is current, 'Tax Operations approval' is upcoming with 'After principal approval', and 'In effect' is upcoming..
+- **Given** An out-of-state change awaits Tax Operations, **when** The card is shown, **then** The badge reads 'Awaiting Tax Operations', the principal step is done with the approver's name, the Tax Operations step is current, and 'In effect' is upcoming..
+- **Given** An out-of-state change is effective, **when** The steps are shown, **then** Both approval steps are done and show their respective approvers' names..
 - **Given** A change has flagged documents, **when** The card is shown, **then** Each flagged document name is listed..
 - **Given** A history event is by the system, **when** It is shown, **then** It reads 'System' instead of a name and role..
 
@@ -689,15 +731,17 @@ Code: `src/pages/ClientPage.tsx` (`AddressChangeCard`, `changeSteps`, `ClientPag
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
-### CAP-ADDRESS-B13: The system confirms each submit or approval with a toast and a page notice, and shows API errors in a notice without losing the form.
+### CAP-ADDRESS-B13: The system confirms submissions and approvals with a toast and notice, and shows API errors without losing the form.
 
 - **Given** An advisor submits a same-state change, **when** The API succeeds, **then** A toast 'Address updated' and the notice 'The new address is effective.' appear, the form is cleared, and the page scrolls to the top..
-- **Given** An advisor submits a move to another state, **when** The API succeeds, **then** A toast 'Change AC-n submitted' appears. The notice says the state changes, so a Supervising Principal must approve, and the current address stays effective until then..
+- **Given** An advisor submits a move to another state, **when** The API succeeds, **then** A toast 'Change AC-n submitted' appears and the notice says the current address stays effective while approval is required..
+- **Given** A Supervising Principal approves an out-of-state change, **when** The API succeeds, **then** A toast 'Change AC-n approved' appears and the notice reads 'Supervising Principal approval recorded. Tax Operations approval is still required before the new address is effective.'.
+- **Given** Tax Operations approves the second stage, **when** The API succeeds, **then** The notice reads 'Approved. The new address is effective.'.
 - **Given** A submit or approval fails, **when** The API returns an error, **then** The error message shows in an error notice. For a submit, the typed address stays in the form and field errors show next to their fields..
 - **Given** A request is in progress, **when** The submit or approve button is shown, **then** The button is disabled and marked busy..
 - **Given** A toast is on screen, **when** 4.5 seconds pass or the user clicks 'Dismiss', **then** The toast goes away. A newer toast replaces the one on screen..
 
-Code: `src/pages/ClientPage.tsx` (`AddressChangeForm`, `AddressChangeCard`, `ClientPage`, `approverLabel`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`, `LIFETIME_MS`), `src/components/Notice.tsx` (`Notice`), `src/api/client.ts` (`ApiError`, `api`)
+Code: `src/pages/ClientPage.tsx` (`AddressChangeForm`, `AddressChangeCard`, `ClientPage`), `src/components/Toast.tsx` (`ToastProvider`, `useToast`, `LIFETIME_MS`), `src/components/Notice.tsx` (`Notice`), `src/api/client.ts` (`ApiError`, `api`)
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"; `src/App.test.tsx`: "shows field errors from the server"
 
@@ -712,18 +756,27 @@ Code: `server/api.ts` (`STATUS`, `errorResponse`, `createApi`, `parse`, `actorSc
 
 Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `server/api.test.ts`: "refuses a second change while one is pending (409)"; `server/api.test.ts`: "returns field errors for an invalid address and saves nothing"
 
+### CAP-ADDRESS-B15: The system rejects Tax Operations approval when the actor's name matches the Supervising Principal approver's name.
+
+- **Given** A change awaits Tax Operations approval and has a Supervising Principal approval in its history, **when** An actor with role TAX_OPERATIONS and the same name as that approver posts approval, **then** The API returns 403 FORBIDDEN with 'Tax Operations approval must come from a different person than the Supervising Principal.' and the change remains pending..
+
+Code: `src/domain/address.ts` (`approveAddressChange`), `src/domain/errors.ts` (`DomainError`), `server/api.ts` (`createApi`, `STATUS`)
+
+Tests: `src/domain/address.test.ts`: "keeps the change pending for Tax Operations after the principal approves"
+
 ## Business rules
 
 - Only an Advisor can propose an address change. The role check runs before the address is validated.
-- Only a Supervising Principal can approve a pending address change.
-- A change of state is a different two-letter state code, compared without case or surrounding spaces. It needs approval, and two documents are flagged: 'State tax residency certification' and 'State withholding election form'.
+- A Supervising Principal approves the first stage of an out-of-state change; Tax Operations approves the second.
+- Tax Operations approval is rejected when its actor name exactly matches the name on the Supervising Principal approval in the change history.
+- A change of state is a different two-letter state code, compared without case or surrounding spaces. It needs both approvals, and two documents are flagged: 'State tax residency certification' and 'State withholding election form'.
 - A same-state change is EFFECTIVE at once and flags no documents.
-- Until a pending change is approved, the client's effective address stays unchanged.
+- Until both approvals are complete, the client's effective address stays unchanged.
 - A client can have only one change waiting for approval. This check runs before the same-address check.
 - A proposed address equal to the current one (ignoring case, extra spaces and surrounding spaces) is rejected.
 - Address rules: street 1 to 100 characters, city 1 to 60 characters, state is a US state code (including DC) shown upper-case, ZIP is exactly 5 digits. Values are trimmed.
-- A change is pending while its status is not EFFECTIVE. The only waiting status is PENDING_PRINCIPAL_APPROVAL.
-- Each change keeps an append-only history. New entries are added for the request, the system step, the approval and the effective step.
+- A change is pending while its status is not EFFECTIVE. The waiting statuses are PENDING_PRINCIPAL_APPROVAL and PENDING_TAX_OPERATIONS_APPROVAL.
+- Each change keeps an append-only history. New entries are added for the request, the system step, each approval and the effective step.
 - Address change IDs are sequential (AC-n) and come from a counter in the data file.
 - The API returns a client's address changes newest first.
 
@@ -737,15 +790,14 @@ Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.te
 4. The API checks the role and validates the address, then records the change as EFFECTIVE and updates the client.
 5. The page shows the toast 'Address updated', the notice 'The new address is effective.' and the new mailing address.
 
-### Move to another state with Supervising Principal approval
+### Move to another state with two approvals
 
-1. The advisor enters an address in another state and submits it.
+1. The advisor enters an address in another state. The hint describes the two approvals, and the advisor submits the change.
 2. The API records the change as PENDING_PRINCIPAL_APPROVAL and flags the two tax documents. The effective address does not change.
-3. The page shows an info notice and a card with the status 'Awaiting approval'. The form is replaced by a locked note.
-4. The user switches the role to Supervising Principal.
-5. The principal clicks 'Approve address change' on the card.
-6. The API sets the change to EFFECTIVE and updates the client's address. The history gets 'Approved' and 'Address effective'.
-7. The page shows the toast 'Change AC-n approved' and the notice 'Approved. The new address is effective.'
+3. A Supervising Principal approves the change. The API records the approval and changes the status to PENDING_TAX_OPERATIONS_APPROVAL; the old address remains effective.
+4. The page confirms the principal's approval and says Tax Operations approval is still required.
+5. A different person acting as Tax Operations approves the change.
+6. The API records the second approval, sets the change to EFFECTIVE and updates the client's address. The page confirms the new address is effective.
 
 ## API
 
@@ -753,23 +805,22 @@ Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.te
 | --- | --- | --- |
 | GET | `/api/clients/:id` | Returns { client, addressChanges } with the changes newest first. Returns 404 if the client does not exist. |
 | POST | `/api/clients/:id/address-changes` | Body { actor, proposedAddress }. Advisor only. Returns 201 with the updated client view. Errors are 400, 403, 404 or 409. |
-| POST | `/api/address-changes/:id/approve` | Body { actor }. Supervising Principal only. Returns 200 with the updated client view. Errors are 403, 404 or 409. |
+| POST | `/api/address-changes/:id/approve` | Body { actor }. Supervising Principal at the first stage; a different person acting as Tax Operations at the second. Returns 200 with the updated client view, or 403, 404 or 409. |
 
 ## Security
 
 - There is no login. The actor (name and role) comes from the request body and is trusted, so any caller can claim any role.
 - Role checks happen in the domain layer (requireRole), not only in the UI. The UI hides or locks actions the current role cannot use.
+- The second approver check compares the submitted name exactly with the principal approval's recorded name; it does not verify identity.
 - Every POST body is validated with Zod: the actor needs a non-empty name of at most 80 characters and a known role, and the address is validated field by field.
 - Unexpected errors return a generic message with no internal detail.
 
 ## Known issues
 
-- TODO-VERIFY: The approval route is only tested for the wrong-role case. Approving an unknown change id (404) and a client mismatch (409) have no test in the files seen.
+- TODO-VERIFY: Approving an unknown change ID and a client mismatch have no test in the files seen.
 - An approval attempt by the wrong role on a change that is already EFFECTIVE returns 409, not 403, because the pending check runs before the role check.
-- The 'waits for another approver' branch in AddressChangeCard is dead code today, because only one approval stage exists (PENDING_PRINCIPAL_APPROVAL).
-- The approval history entry text 'Supervising Principal approved the change.' is fixed text, not built from the approver role.
 - The route hint and button states in the form (B11) have no direct UI test.
-- The actor name sent by the client comes from the demo users, and the server does not check it matches the role.
+- The actor name sent by the client comes from the demo users, and the server does not check it matches the role. The different-person check relies on exact name equality.
 
 ## Sources
 

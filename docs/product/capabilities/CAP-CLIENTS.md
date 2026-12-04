@@ -22,12 +22,15 @@ sources:
   - src/pages/ClientsPage.tsx
 behaviors:
   - id: CAP-CLIENTS-B01
-    description: The system lists all clients through the API. A client that has an address change waiting for approval carries that change's status as pendingChangeStatus.
+    description: The system lists clients through the API and includes the current approval stage as pendingChangeStatus when a change is waiting.
     criteria:
-      - given: A client has an address change with status PENDING_PRINCIPAL_APPROVAL
+      - given: A client has a change with status PENDING_PRINCIPAL_APPROVAL
         when: A caller requests GET /api/clients
         then: The response is 200 and that client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL.
-      - given: A client has no address change waiting for approval, for example after a same-state change that took effect at once
+      - given: The Supervising Principal has approved an out-of-state change
+        when: A caller requests GET /api/clients
+        then: The client has pendingChangeStatus PENDING_TAX_OPERATIONS_APPROVAL.
+      - given: A client has no address change waiting for approval
         when: A caller requests GET /api/clients
         then: That client has no pendingChangeStatus.
       - given: The data file does not exist yet and several requests arrive together
@@ -57,7 +60,7 @@ behaviors:
           name: creates the data file once when the first requests arrive together
     provenance: inferred
   - id: CAP-CLIENTS-B02
-    description: The client list page shows a summary strip with the number of clients (and how many states they are in), the number of address changes to approve, and the number of clients with no open change.
+    description: The client list summary shows client and pending-change counts and indicates which role has work waiting.
     criteria:
       - given: The clients have loaded and two clients have a pending change
         when: The user opens the client list
@@ -65,9 +68,15 @@ behaviors:
       - given: No change is waiting
         when: The user opens the client list
         then: The approval figure is 0 with the note 'Nothing is waiting' and it is not drawn as needing a person.
-      - given: A change is waiting and the user acts as Supervising Principal
+      - given: At least one change awaits the acting user's approval role
+        when: A Supervising Principal or Tax Operations user views the strip
+        then: The approval note reads 'Waiting for you'.
+      - given: Only Tax Operations approvals are waiting and the acting role is not Tax Operations
         when: The user views the strip
-        then: The approval note reads 'Waiting for you'. For other roles it reads 'With the Supervising Principal'.
+        then: The approval note reads 'With Tax Operations'.
+      - given: A principal approval is waiting and no change is waiting for the acting user's approval role
+        when: The user views the strip
+        then: The approval note reads 'With the Supervising Principal', including when Tax Operations approvals are also waiting.
       - given: A change is waiting
         when: The page header renders
         then: The subtitle says how many address changes need approval and that the current address stays in effect until then. Otherwise it says 'Open a client to view or change their mailing address.'
@@ -83,14 +92,17 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B03
-    description: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
+    description: The client list is a table with client details, mailing address and the status of an open address change.
     criteria:
       - given: Clients are loaded
         when: The table renders
-        then: Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron.
-      - given: A client has a pending change
+        then: Each row shows an avatar with initials, the name as a link, email, client ID, account number and account type label, street and 'city, state ZIP', and a chevron.
+      - given: A client has a change awaiting the principal
         when: The row renders
-        then: The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge.
+        then: The row is marked as needing a person and the Address change column shows 'Awaiting approval'.
+      - given: A client has a change awaiting Tax Operations
+        when: The row renders
+        then: The row is marked as needing a person and the Address change column shows 'Awaiting Tax Operations'.
       - given: A client has no pending change
         when: The row renders
         then: The Address change column shows 'None open'.
@@ -299,20 +311,26 @@ behaviors:
           name: lets Operations approve a submitted application and adds the client
     provenance: inferred
   - id: CAP-CLIENTS-B10
-    description: The client page lists the client's address changes, newest first, each as a card with its status, steps, old and new address, flagged tax documents and history.
+    description: The client page lists address changes newest first, with status, approval steps, addresses, flagged documents and history.
     criteria:
       - given: The client has address changes
         when: The page renders
         then: The 'Address changes' section shows a count and one article named 'Address change {id}' per change, newest first.
-      - given: A change is a move to another state and waiting
+      - given: An out-of-state change awaits the principal
         when: Its card renders
-        then: The title is 'Move to another state', the badge is 'Awaiting approval', the Principal approval step is current, and the tax documents that may be affected are listed.
+        then: The title is 'Move to another state', the badge is 'Awaiting approval', the Principal approval step is current, Tax Operations approval is upcoming, and the affected tax documents are listed.
+      - given: An out-of-state change awaits Tax Operations
+        when: Its card renders
+        then: The badge is 'Awaiting Tax Operations', the Principal approval step is done, and the Tax Operations approval step is current.
+      - given: An out-of-state change is effective
+        when: Its card renders
+        then: Both approval steps are done and show the respective approvers' names.
       - given: A change is a same-state change
         when: Its card renders
         then: The title is 'Same-state change', there is no approval step, and 'In effect' reads 'No approval needed'.
       - given: A change is stored
         when: Its card renders
-        then: It shows Was and New addresses, who requested it and when, and the audit history oldest first with the actor and role (System for system events).
+        then: It shows Was and New addresses, who requested it and when, and the audit history oldest first with the actor and role, or System for system events.
       - given: The client has no address changes
         when: The page renders
         then: The empty state 'No address changes yet' is shown.
@@ -327,6 +345,7 @@ behaviors:
         - path: src/components/StatusBadge.tsx
           symbols:
             - StatusBadge
+            - BADGES
         - path: src/components/PageState.tsx
           symbols:
             - EmptyState
@@ -383,35 +402,39 @@ Users browse clients, filter them, and see which have an address change waiting 
 
 ## Purpose
 
-Advisors, Supervising Principals and Operations use it to find a client and see their current mailing address. It also shows which clients have an address change waiting for approval and how each past change went.
+Advisors, Supervising Principals, Operations and Tax Operations use it to find a client and see their current mailing address. It also shows which clients have an address change waiting for approval and how each past change went.
 
 ## Behaviors
 
-### CAP-CLIENTS-B01: The system lists all clients through the API. A client that has an address change waiting for approval carries that change's status as pendingChangeStatus.
+### CAP-CLIENTS-B01: The system lists clients through the API and includes the current approval stage as pendingChangeStatus when a change is waiting.
 
-- **Given** A client has an address change with status PENDING_PRINCIPAL_APPROVAL, **when** A caller requests GET /api/clients, **then** The response is 200 and that client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL..
-- **Given** A client has no address change waiting for approval, for example after a same-state change that took effect at once, **when** A caller requests GET /api/clients, **then** That client has no pendingChangeStatus..
+- **Given** A client has a change with status PENDING_PRINCIPAL_APPROVAL, **when** A caller requests GET /api/clients, **then** The response is 200 and that client has pendingChangeStatus PENDING_PRINCIPAL_APPROVAL..
+- **Given** The Supervising Principal has approved an out-of-state change, **when** A caller requests GET /api/clients, **then** The client has pendingChangeStatus PENDING_TAX_OPERATIONS_APPROVAL..
+- **Given** A client has no address change waiting for approval, **when** A caller requests GET /api/clients, **then** That client has no pendingChangeStatus..
 - **Given** The data file does not exist yet and several requests arrive together, **when** The requests call the list routes, **then** All of them answer 200..
 
 Code: `server/api.ts` (`createApi`), `src/domain/address.ts` (`isPending`), `src/api/contract.ts` (`ClientSummary`, `ClientsResponse`), `src/api/client.ts` (`api`)
 
 Tests: `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `server/api.test.ts`: "makes a same-state change effective at once and leaves nothing pending"; `server/api.test.ts`: "creates the data file once when the first requests arrive together"
 
-### CAP-CLIENTS-B02: The client list page shows a summary strip with the number of clients (and how many states they are in), the number of address changes to approve, and the number of clients with no open change.
+### CAP-CLIENTS-B02: The client list summary shows client and pending-change counts and indicates which role has work waiting.
 
 - **Given** The clients have loaded and two clients have a pending change, **when** The user opens the client list, **then** The strip shows Clients with the total and 'In N states', Address changes to approve with 2, and No open changes with the total minus 2..
 - **Given** No change is waiting, **when** The user opens the client list, **then** The approval figure is 0 with the note 'Nothing is waiting' and it is not drawn as needing a person..
-- **Given** A change is waiting and the user acts as Supervising Principal, **when** The user views the strip, **then** The approval note reads 'Waiting for you'. For other roles it reads 'With the Supervising Principal'..
+- **Given** At least one change awaits the acting user's approval role, **when** A Supervising Principal or Tax Operations user views the strip, **then** The approval note reads 'Waiting for you'..
+- **Given** Only Tax Operations approvals are waiting and the acting role is not Tax Operations, **when** The user views the strip, **then** The approval note reads 'With Tax Operations'..
+- **Given** A principal approval is waiting and no change is waiting for the acting user's approval role, **when** The user views the strip, **then** The approval note reads 'With the Supervising Principal', including when Tax Operations approvals are also waiting..
 - **Given** A change is waiting, **when** The page header renders, **then** The subtitle says how many address changes need approval and that the current address stays in effect until then. Otherwise it says 'Open a client to view or change their mailing address.'.
 
 Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Summary.tsx` (`Summary`, `SummaryItem`)
 
 Tests: none yet
 
-### CAP-CLIENTS-B03: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
+### CAP-CLIENTS-B03: The client list is a table with client details, mailing address and the status of an open address change.
 
-- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron..
-- **Given** A client has a pending change, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge..
+- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, email, client ID, account number and account type label, street and 'city, state ZIP', and a chevron..
+- **Given** A client has a change awaiting the principal, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows 'Awaiting approval'..
+- **Given** A client has a change awaiting Tax Operations, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows 'Awaiting Tax Operations'..
 - **Given** A client has no pending change, **when** The row renders, **then** The Address change column shows 'None open'..
 
 Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
@@ -481,15 +504,17 @@ Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/domain/address.ts` (`forma
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"; `src/App.test.tsx`: "lets Operations approve a submitted application and adds the client"
 
-### CAP-CLIENTS-B10: The client page lists the client's address changes, newest first, each as a card with its status, steps, old and new address, flagged tax documents and history.
+### CAP-CLIENTS-B10: The client page lists address changes newest first, with status, approval steps, addresses, flagged documents and history.
 
 - **Given** The client has address changes, **when** The page renders, **then** The 'Address changes' section shows a count and one article named 'Address change {id}' per change, newest first..
-- **Given** A change is a move to another state and waiting, **when** Its card renders, **then** The title is 'Move to another state', the badge is 'Awaiting approval', the Principal approval step is current, and the tax documents that may be affected are listed..
+- **Given** An out-of-state change awaits the principal, **when** Its card renders, **then** The title is 'Move to another state', the badge is 'Awaiting approval', the Principal approval step is current, Tax Operations approval is upcoming, and the affected tax documents are listed..
+- **Given** An out-of-state change awaits Tax Operations, **when** Its card renders, **then** The badge is 'Awaiting Tax Operations', the Principal approval step is done, and the Tax Operations approval step is current..
+- **Given** An out-of-state change is effective, **when** Its card renders, **then** Both approval steps are done and show the respective approvers' names..
 - **Given** A change is a same-state change, **when** Its card renders, **then** The title is 'Same-state change', there is no approval step, and 'In effect' reads 'No approval needed'..
-- **Given** A change is stored, **when** Its card renders, **then** It shows Was and New addresses, who requested it and when, and the audit history oldest first with the actor and role (System for system events)..
+- **Given** A change is stored, **when** Its card renders, **then** It shows Was and New addresses, who requested it and when, and the audit history oldest first with the actor and role, or System for system events..
 - **Given** The client has no address changes, **when** The page renders, **then** The empty state 'No address changes yet' is shown..
 
-Code: `src/pages/ClientPage.tsx` (`ClientPage`, `AddressChangeCard`, `changeSteps`, `approverLabel`), `src/components/StatusBadge.tsx` (`StatusBadge`), `src/components/PageState.tsx` (`EmptyState`), `src/domain/address.ts` (`isPending`, `approverRole`, `formatAddress`), `src/domain/types.ts` (`AddressChange`, `AuditEvent`), `src/format.ts` (`formatDateTime`)
+Code: `src/pages/ClientPage.tsx` (`ClientPage`, `AddressChangeCard`, `changeSteps`, `approverLabel`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/components/PageState.tsx` (`EmptyState`), `src/domain/address.ts` (`isPending`, `approverRole`, `formatAddress`), `src/domain/types.ts` (`AddressChange`, `AuditEvent`), `src/format.ts` (`formatDateTime`)
 
 Tests: `src/App.test.tsx`: "sends a move to another state for approval, then applies it once approved"
 
@@ -505,13 +530,14 @@ Tests: none yet
 
 ## Business rules
 
-- A client counts as having a waiting change when it has an address change whose status is not EFFECTIVE (isPending). Today that status is PENDING_PRINCIPAL_APPROVAL.
+- A client counts as having a waiting change when it has an address change whose status is not EFFECTIVE (isPending). Waiting statuses are PENDING_PRINCIPAL_APPROVAL and PENDING_TAX_OPERATIONS_APPROVAL.
 - pendingChangeStatus is added to the list only for clients with a pending change.
 - Address changes in a client view are returned newest first.
 - List filtering is client-side. Every word typed must appear in the row's text, ignoring case.
 - The 'No open changes' count is the number of clients minus the number with a pending change.
 - The 'In N states' note counts distinct states across the clients' effective addresses.
 - The 'To approve' count and row highlight (orange) mean a person needs to act. Orange shows only when the count is above zero.
+- The summary says 'Waiting for you' when at least one change awaits the acting approval role. Otherwise it names Tax Operations only if no principal approval is waiting; if a principal approval is waiting, it names the Supervising Principal.
 - The page shows account type labels from ACCOUNT_TYPE_LABELS (Individual brokerage, Traditional IRA, Roth IRA).
 
 ## Workflows
@@ -548,7 +574,7 @@ Tests: none yet
 ## Known issues
 
 - The client list has no pagination. It loads and filters every client in the browser.
-- ClientsPage compares actor.role to 'SUPERVISING_PRINCIPAL' directly to choose the 'Waiting for you' note. AGENTS.md says pages should ask the domain who may act.
+- ClientsPage directly compares roles and pending statuses to choose the approval summary note.
 - ClientPage shows any load failure (404 or other) with the server's message and the same 'Back to clients' link. It does not tell them apart.
 - The History component keys events by array index. This is fine because history is append-only.
 - TODO-VERIFY: the seed data (seed/db.json) is not in the files given, so the exact seed clients and their states could not be checked.
