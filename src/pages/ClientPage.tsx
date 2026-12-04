@@ -29,6 +29,9 @@ import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
 /** Client profile: current mailing address, the address-change form, and past changes. */
+const FIRST_APPROVER = APPROVAL_ORDER[0] ?? 'SUPERVISING_PRINCIPAL';
+const NEXT_APPROVER = APPROVAL_ORDER[1] ?? 'TAX_OPERATIONS';
+
 export function ClientPage({ clientId }: { clientId: string }) {
   const { data, error, setData } = useResource(clientId, api.getClient);
   const [message, setMessage] = useState<string>();
@@ -191,7 +194,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so ${ROLE_LABELS[APPROVAL_ORDER[0]!]} then ${ROLE_LABELS[APPROVAL_ORDER[1]!]} must approve this change in turn. The next required approver is ${ROLE_LABELS[APPROVAL_ORDER[0]!]}. The current address stays effective until then.`,
+          : `The state changes, so ${ROLE_LABELS[FIRST_APPROVER]} then ${ROLE_LABELS[NEXT_APPROVER]} must approve this change in turn. The next required approver is ${ROLE_LABELS[FIRST_APPROVER]}. The current address stays effective until then.`,
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -203,9 +206,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? `A move to another state needs ${ROLE_LABELS[APPROVAL_ORDER[0]!]} approval first, followed by ${ROLE_LABELS[APPROVAL_ORDER[1]!]} approval.`
+    ? `A move to another state needs ${ROLE_LABELS[FIRST_APPROVER]} approval first, followed by ${ROLE_LABELS[NEXT_APPROVER]} approval.`
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. ${ROLE_LABELS[APPROVAL_ORDER[0]!]} approval is required first, followed by ${ROLE_LABELS[APPROVAL_ORDER[1]!]} approval, before this change takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. ${ROLE_LABELS[FIRST_APPROVER]} approval is required first, followed by ${ROLE_LABELS[NEXT_APPROVER]} approval, before this change takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (

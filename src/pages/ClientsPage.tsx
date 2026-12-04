@@ -11,8 +11,8 @@ import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import { canApproveAddressChange, formatAddress } from '../domain/address.ts';
-import { Link } from '../router.tsx';
 import { ROLE_LABELS } from '../domain/roles.ts';
+import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
 const loadClients = () => api.listClients();
@@ -24,10 +24,10 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const waitingForYou = clients.some(
+  const waitingForYou = clients.filter(
     (c) =>
       c.pendingChangeStatus && canApproveAddressChange({ status: c.pendingChangeStatus }, actor),
-  );
+  ).length;
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -77,8 +77,8 @@ export function ClientsPage() {
                 note:
                   pending === 0
                     ? 'Nothing is waiting'
-                    : waitingForYou
-                      ? `Waiting for ${ROLE_LABELS[actor.role]}`
+                    : waitingForYou > 0
+                      ? `${waitingForYou} waiting for ${ROLE_LABELS[actor.role]}`
                       : 'Waiting for another approver',
                 needsPerson: true,
               },
