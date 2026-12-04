@@ -513,13 +513,18 @@ export default [
       const state = scenarioState(ctx);
       const attempt = state.lastAttempt;
       ctx.assert(attempt, 'No second approval attempt was recorded.');
+      const person = state.dualPerson || DUAL_PERSON;
+      const actorName = attempt.actor?.name || person.name;
+      const actorRole = attempt.actor
+        ? ROLE_LABELS[attempt.actor.role]
+        : ROLE_LABELS.TAX_OPERATIONS;
       ctx.assert(
         !attempt.ok,
-        `Expected the second approval by ${attempt.actor.name} (${ROLE_LABELS[attempt.actor.role]}) to be refused, but the API accepted it.`,
+        `Expected the second approval by ${actorName} (${actorRole}) to be refused, but the API accepted it.`,
       );
       ctx.assert(
         attempt.status === 403 || attempt.body?.error?.code === 'FORBIDDEN',
-        `Expected a forbidden/refused second approval, but the API answered ${attempt.status}: ${JSON.stringify(attempt.body)}`,
+        `Expected a forbidden/refused second approval from ${actorName} (${actorRole}), but the API answered ${attempt.status}: ${JSON.stringify(attempt.body)}`,
       );
     },
   },
