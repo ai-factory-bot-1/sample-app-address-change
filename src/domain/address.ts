@@ -38,6 +38,7 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_OPERATIONS_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
@@ -45,9 +46,14 @@ export function isPending(change: AddressChange): boolean {
   return change.status !== 'EFFECTIVE';
 }
 
+/** The role that must approve this status next, or undefined when nothing is waiting. */
+export function approverRoleForStatus(status: AddressChangeStatus): Role | undefined {
+  return APPROVER_FOR_STATUS[status];
+}
+
 /** The role that must approve this change next, or undefined when nothing is waiting. */
 export function approverRole(change: AddressChange): Role | undefined {
-  return APPROVER_FOR_STATUS[change.status];
+  return approverRoleForStatus(change.status);
 }
 
 /** True when `actor` is the one who can approve this change now. */
@@ -156,7 +162,12 @@ export function proposeAddressChange(
   };
 }
 
-/** The Supervising Principal approves a pending state change; the new address becomes effective. */
+/**
+ * The next role in line approves a pending state change.
+ * The Supervising Principal first; their approval only moves the change on to Tax
+ * Operations. Tax Operations makes the proposed address effective, but the second
+ * approval may not come from the person who gave the first one.
+ */
 export function approveAddressChange(
   client: Client,
   change: AddressChange,
@@ -171,11 +182,46 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
+
+  if (approver === 'TAX_OPERATIONS') {
+    const firstApproval = change.history.find((event) => event.action === 'Approved');
+    if (firstApproval?.actor === actor.name) {
+      throw new DomainError(
+        'FORBIDDEN',
+        'The same person cannot give both approvals for an address change.',
+      );
+    }
+    return {
+      client: { ...client, effectiveAddress: change.proposedAddress },
+      change: {
+        ...change,
+        status: 'EFFECTIVE',
+        history: [
+          ...change.history,
+          {
+            at: now,
+            actor: actor.name,
+            role: actor.role,
+            action: 'Approved',
+            detail: 'Tax Operations approved the change.',
+          },
+          {
+            at: now,
+            actor: 'System',
+            role: 'SYSTEM',
+            action: 'Address effective',
+            detail: 'The new address is effective.',
+          },
+        ],
+      },
+    };
+  }
+
   return {
-    client: { ...client, effectiveAddress: change.proposedAddress },
+    client,
     change: {
       ...change,
-      status: 'EFFECTIVE',
+      status: 'PENDING_TAX_OPERATIONS_APPROVAL',
       history: [
         ...change.history,
         {
@@ -183,14 +229,7 @@ export function approveAddressChange(
           actor: actor.name,
           role: actor.role,
           action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
-        },
-        {
-          at: now,
-          actor: 'System',
-          role: 'SYSTEM',
-          action: 'Address effective',
-          detail: 'The new address is effective.',
+          detail: 'Supervising Principal approved the change. Tax Operations approval required.',
         },
       ],
     },

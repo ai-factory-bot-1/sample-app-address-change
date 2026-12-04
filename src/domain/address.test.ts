@@ -29,6 +29,7 @@ const trenton = { line1: '1 State Street', city: 'Trenton', state: 'NJ', postalC
 const now = '2026-11-23T15:00:00.000Z';
 const advisor = DEMO_USERS.ADVISOR;
 const principal = DEMO_USERS.SUPERVISING_PRINCIPAL;
+const taxOperations = DEMO_USERS.TAX_OPERATIONS;
 
 describe('address validation', () => {
   it('accepts a US address and upper-cases the state', () => {
@@ -102,31 +103,80 @@ describe('approveAddressChange', () => {
     expect(canApproveAddressChange(pending.change, advisor)).toBe(false);
   });
 
-  it('makes the new address effective when the Supervising Principal approves', () => {
+  it('moves the change on to Tax Operations when the Supervising Principal approves', () => {
     const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(result.change.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
+    expect(result.client.effectiveAddress).toEqual(client.effectiveAddress);
+    expect(result.change.history.map((e) => e.action)).toEqual([
+      'Address change requested',
+      'Sent for approval',
+      'Approved',
+    ]);
+    expect(approverRole(result.change)).toBe('TAX_OPERATIONS');
+    expect(canApproveAddressChange(result.change, taxOperations)).toBe(true);
+  });
+
+  it('makes the new address effective when Tax Operations gives the second approval', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
+      actor: principal,
+      now,
+    });
+    const result = approveAddressChange(first.client, first.change, { actor: taxOperations, now });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
       'Approved',
+      'Approved',
       'Address effective',
     ]);
+    expect(result.change.history.slice(0, 2)).toEqual(pending.change.history);
   });
 
-  it('only lets a Supervising Principal approve', () => {
+  it('only lets Tax Operations give the second approval', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
+      actor: principal,
+      now,
+    });
+    expect(() => approveAddressChange(first.client, first.change, { actor: advisor, now })).toThrow(
+      'You need the Tax Operations role to approve an address change.',
+    );
     expect(() =>
-      approveAddressChange(pending.client, pending.change, { actor: advisor, now }),
-    ).toThrow('You need the Supervising Principal role to approve an address change.');
+      approveAddressChange(first.client, first.change, { actor: principal, now }),
+    ).toThrow('You need the Tax Operations role to approve an address change.');
   });
 
-  it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
+  it('refuses the second approval from the same person who gave the first', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
       actor: principal,
       now,
     });
     expect(() =>
-      approveAddressChange(approved.client, approved.change, { actor: principal, now }),
+      approveAddressChange(first.client, first.change, {
+        actor: { name: principal.name, role: 'TAX_OPERATIONS' },
+        now,
+      }),
+    ).toThrow(/same person/);
+  });
+
+  it('only lets a Supervising Principal give the first approval', () => {
+    expect(() =>
+      approveAddressChange(pending.client, pending.change, { actor: taxOperations, now }),
+    ).toThrow('You need the Supervising Principal role to approve an address change.');
+  });
+
+  it('refuses to approve a change twice', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
+      actor: principal,
+      now,
+    });
+    const second = approveAddressChange(first.client, first.change, {
+      actor: taxOperations,
+      now,
+    });
+    expect(() =>
+      approveAddressChange(second.client, second.change, { actor: principal, now }),
     ).toThrow(/not waiting/);
   });
 });
