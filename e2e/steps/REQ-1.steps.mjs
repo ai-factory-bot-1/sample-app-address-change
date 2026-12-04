@@ -80,6 +80,130 @@ const sameAddr = (a, b) => ['line1', 'city', 'state', 'postalCode'].every((k) =>
 
 export default [
   {
+    patterns: ['applications exist and no application list filters are active'],
+    run: async (ctx) => {
+      await openAppList(ctx);
+    },
+  },
+  {
+    patterns: ['a user opens the application list'],
+    run: async (ctx) => {
+      await openAppList(ctx);
+      appState(ctx).rows = await readRows(ctx);
+    },
+  },
+  {
+    patterns: [
+      'the application count next to the filter controls equals the number of applications',
+    ],
+    run: async (ctx) => {
+      const rows = await readRows(ctx);
+      await expectCount(ctx, rows.length);
+    },
+  },
+  {
+    patterns: ['the count is not displayed as shown versus total'],
+    run: async (ctx) => {
+      const t = await countText(ctx);
+      ctx.assert(!/\bof\b|\//i.test(t), `count shown as shown-versus-total: "${t}"`);
+    },
+  },
+  {
+    patterns: ['applications exist and only some match a search term'],
+    run: async (ctx) => {
+      await seedApps(ctx);
+      await openAppList(ctx);
+      const rows = await readRows(ctx);
+      const term = pickTerm(rows, rows);
+      ctx.assert(term, 'no search term matches only some applications');
+      Object.assign(appState(ctx), {
+        term,
+        expected: rows.filter((r) => r.hay.includes(term)).length,
+      });
+    },
+  },
+  {
+    patterns: ['a user filters the application list by that search term'],
+    run: async (ctx) => {
+      await setSearch(ctx, appState(ctx).term);
+    },
+  },
+  {
+    patterns: [
+      'the application count next to the filter controls equals the number of matching applications',
+    ],
+    run: async (ctx) => {
+      await expectCount(ctx, appState(ctx).expected);
+    },
+  },
+  {
+    patterns: ['applications exist and only some are in review'],
+    run: async (ctx) => {
+      await seedApps(ctx);
+      await openAppList(ctx);
+      const rows = await readRows(ctx);
+      const n = rows.filter((r) => r.review).length;
+      ctx.assert(n > 0 && n < rows.length, 'applications are not partly in review');
+      appState(ctx).expected = n;
+      appState(ctx).rows = rows;
+    },
+  },
+  {
+    patterns: ['a user filters the application list to applications in review'],
+    run: async (ctx) => {
+      await setReview(ctx);
+    },
+  },
+  {
+    patterns: [
+      'the application count next to the filter controls equals the number of applications in review',
+    ],
+    run: async (ctx) => {
+      await expectCount(ctx, appState(ctx).expected);
+    },
+  },
+  {
+    patterns: ['only some applications in review match a search term'],
+    run: async (ctx) => {
+      const rows = appState(ctx).rows.filter((r) => r.review);
+      const term = pickTerm(rows, rows);
+      ctx.assert(term, 'no search term matches only some in-review applications');
+      appState(ctx).term = term;
+      appState(ctx).expected = rows.filter((r) => r.hay.includes(term)).length;
+    },
+  },
+  {
+    patterns: [
+      'a user filters the application list by that search term and to applications in review',
+    ],
+    run: async (ctx) => {
+      await setSearch(ctx, appState(ctx).term);
+      await setReview(ctx);
+    },
+  },
+  {
+    patterns: [
+      'the application count next to the filter controls equals the number matching both filters',
+    ],
+    run: async (ctx) => {
+      await expectCount(ctx, appState(ctx).expected);
+    },
+  },
+  {
+    patterns: ['applications exist and none match a search term'],
+    run: async (ctx) => {
+      await seedApps(ctx);
+      await openAppList(ctx);
+      appState(ctx).term = 'zzqxjnomatch';
+    },
+  },
+  {
+    patterns: ['the application count next to the filter controls is zero'],
+    run: async (ctx) => {
+      await expectCount(ctx, 0);
+    },
+  },
+  {
     patterns: ['a user opens the acting-role picker'],
     run: async (ctx) => {
       await ctx.page.goto(ctx.baseUrl + '/clients');
@@ -409,4 +533,91 @@ async function historyEntry(ctx, who, role) {
     if (/Approved/.test(t) && t.includes(who) && t.includes(role) && hasTime) return t;
   }
   return null;
+}
+
+// ---- REQ-1: application list count ----
+let APP = {};
+const appState = () => APP;
+
+async function seedApps(ctx) {
+  APP = {};
+  const mk = (firstName, lastName, accountType) => ({
+    actor: USERS.ADVISOR,
+    applicant: {
+      firstName,
+      lastName,
+      dateOfBirth: '1990-12-09',
+      email: `${firstName}.${lastName}@example.com`.toLowerCase(),
+      phone: '555-010-2000',
+      address: { line1: '1 Main Street', city: 'Boston', state: 'MA', postalCode: '02108' },
+    },
+    accountType,
+    investmentObjective: 'GROWTH',
+    riskTolerance: 'AGGRESSIVE',
+  });
+  const ids = [];
+  for (const a of [
+    mk('Grace', 'Hopper', 'ROTH_IRA'),
+    mk('Ada', 'Lovelace', 'INDIVIDUAL'),
+    mk('Alan', 'Turing', 'INDIVIDUAL'),
+  ]) {
+    const r = await call(ctx, 'POST', '/api/applications', a);
+    ctx.assert(r.status === 201, `could not create application: ${r.status}`);
+    ids.push(r.json.application.id);
+  }
+  for (const id of ids.slice(1)) {
+    const r = await call(ctx, 'POST', `/api/applications/${id}/approve`, {
+      actor: USERS.OPERATIONS,
+    });
+    ctx.assert(r.status === 200, `could not approve application: ${r.status}`);
+  }
+}
+
+async function openAppList(ctx) {
+  await ctx.page.goto(ctx.baseUrl + '/applications');
+  await ctx.page.getByRole('textbox', { name: 'Filter applications' }).waitFor();
+  await ctx.page.locator('table tbody tr').first().waitFor();
+}
+
+async function readRows(ctx) {
+  return ctx.page.locator('table tbody tr').evaluateAll((trs) =>
+    trs.map((tr) => {
+      const tds = tr.querySelectorAll('td');
+      return {
+        hay: [0, 1, 2]
+          .map((i) => tds[i]?.textContent || '')
+          .join(' ')
+          .toLowerCase(),
+        review: /awaiting approval/i.test(tds[4]?.textContent || ''),
+      };
+    }),
+  );
+}
+
+function pickTerm(rows, pool) {
+  const words = new Set();
+  for (const r of pool) for (const w of r.hay.split(/[\s@.]+/)) if (w.length > 2) words.add(w);
+  for (const w of words) {
+    const n = pool.filter((r) => r.hay.includes(w)).length;
+    if (n > 0 && n < pool.length) return w;
+  }
+  return null;
+}
+
+async function setSearch(ctx, term) {
+  await ctx.page.getByRole('textbox', { name: 'Filter applications' }).fill(term);
+}
+async function setReview(ctx) {
+  await ctx.page
+    .getByRole('group', { name: 'Show' })
+    .getByRole('button', { name: /In review/ })
+    .click();
+}
+async function countText(ctx) {
+  return (await ctx.page.locator('.toolbar-count').textContent()).trim();
+}
+async function expectCount(ctx, n) {
+  const t = await countText(ctx);
+  const m = /^(\d+)\b/.exec(t);
+  ctx.assert(m && Number(m[1]) === n && !/\bof\b/i.test(t), `expected count ${n}, got "${t}"`);
 }
