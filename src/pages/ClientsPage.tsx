@@ -51,7 +51,7 @@ export function ClientsPage() {
   const filtered = shown.length !== clients.length;
 
   return (
-    <div className="page">
+    <div className="page theme-dark">
       <header className="page-hd">
         <div className="page-hd-text">
           <p className="label">Client servicing</p>

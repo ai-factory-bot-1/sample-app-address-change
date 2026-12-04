@@ -47,7 +47,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
   const pending = addressChanges.find(isPending);
 
   return (
-    <div className="page">
+    <div className="page theme-dark">
       <nav className="crumb" aria-label="Breadcrumb">
         <Link to="/clients">Clients</Link> <span aria-hidden="true">/</span> <b>{client.name}</b>
       </nav>

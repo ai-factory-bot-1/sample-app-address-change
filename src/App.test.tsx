@@ -98,3 +98,15 @@ describe('account opening', () => {
     expect(await screen.findByTestId('effective-address')).toHaveTextContent('New York, NY 10036');
   });
 });
+
+describe('dark theme on Clients screens', () => {
+  it('applies the dark theme to the client list and the client profile', async () => {
+    const { container, unmount } = openApp('/clients');
+    await screen.findByRole('heading', { name: 'Clients' });
+    expect(container.querySelector('.page.theme-dark')).not.toBeNull();
+    unmount();
+    const profile = openApp('/clients/C-1001');
+    await screen.findByTestId('effective-address');
+    expect(profile.container.querySelector('.page.theme-dark')).not.toBeNull();
+  });
+});
