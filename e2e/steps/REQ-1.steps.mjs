@@ -384,6 +384,108 @@ export default [
       st(ctx).listResponse = r.json;
     },
   },
+  ...[
+    ['Supervising Principal', 'Supervising Principal'],
+    ['Tax Operations', 'Tax Operations'],
+    ['Advisor', 'Advisor'],
+    ['Operations', 'Operations'],
+  ].flatMap(([word, label]) => [
+    {
+      patterns: [
+        `a ${word} user opens the client's address change`,
+        `an ${word} user opens the client's address change`,
+        `a ${word} opens the client's address change`,
+        `an ${word} opens the client's address change`,
+      ],
+      run: async (ctx) => openAs(ctx, label),
+    },
+    {
+      patterns: [
+        `the ${word} user sees the approval action`,
+        `the ${word} sees the approval action`,
+      ],
+      run: async (ctx) => {
+        ctx.assert(
+          await approveButton(ctx).isVisible(),
+          `${label} does not see the approval action`,
+        );
+      },
+    },
+    {
+      patterns: [
+        `the ${word} user does not see the approval action`,
+        `the ${word} does not see the approval action`,
+      ],
+      run: async (ctx) => {
+        ctx.assert(!(await approveButton(ctx).isVisible()), `${label} sees the approval action`);
+      },
+    },
+  ]),
+  {
+    patterns: ['an Advisor submits a valid address in a different state'],
+    run: async (ctx) => {
+      const s = st(ctx);
+      s.proposed = OUT_OF_STATE;
+      await setRoleUi(ctx, 'Advisor');
+      await ctx.page.goto(ctx.baseUrl + `/clients/${s.clientId}`);
+      await ctx.page.getByLabel('Street address').fill(OUT_OF_STATE.line1);
+      await ctx.page.getByLabel('City').fill(OUT_OF_STATE.city);
+      await ctx.page.getByLabel('State').selectOption(OUT_OF_STATE.state);
+      await ctx.page.getByLabel('ZIP', { exact: false }).fill(OUT_OF_STATE.postalCode);
+      await ctx.page.getByRole('button', { name: 'Submit address change' }).click();
+      await ctx.page
+        .getByText(/next required approver/i)
+        .first()
+        .waitFor();
+    },
+  },
+  {
+    patterns: [
+      'the confirmation identifies the Supervising Principal as the next required approver',
+    ],
+    run: async (ctx) => nextApprover(ctx, 'Supervising Principal'),
+  },
+  {
+    patterns: ['the confirmation identifies Tax Operations as the next required approver'],
+    run: async (ctx) => nextApprover(ctx, 'Tax Operations'),
+  },
+  {
+    patterns: ['a Supervising Principal opens the client list'],
+    run: async (ctx) => {
+      await setRoleUi(ctx, 'Supervising Principal');
+      await ctx.page.getByRole('table').waitFor();
+    },
+  },
+  {
+    patterns: ['the summary indicates that the change is waiting for Tax Operations'],
+    run: async (ctx) => {
+      const t = await summaryText(ctx);
+      ctx.assert(/waiting for Tax Operations/i.test(t), `summary: ${t}`);
+    },
+  },
+  {
+    patterns: ['the summary indicates that the change is waiting for the Supervising Principal'],
+    run: async (ctx) => {
+      const t = await summaryText(ctx);
+      ctx.assert(/waiting for (the )?Supervising Principal/i.test(t), `summary: ${t}`);
+    },
+  },
+  {
+    patterns: ['the summary does not indicate that the change is waiting for Tax Operations'],
+    run: async (ctx) => {
+      const t = await summaryText(ctx);
+      ctx.assert(!/Tax Operations/i.test(t), `summary: ${t}`);
+    },
+  },
+  {
+    patterns: [
+      'the summary does not indicate that the change is waiting for the Supervising Principal',
+    ],
+    run: async (ctx) => {
+      const t = await summaryText(ctx);
+      ctx.assert(!/Supervising Principal/i.test(t), `summary: ${t}`);
+    },
+  },
 ];
 
 function changeSteps(ctx) {
@@ -409,4 +511,27 @@ async function historyEntry(ctx, who, role) {
     if (/Approved/.test(t) && t.includes(who) && t.includes(role) && hasTime) return t;
   }
   return null;
+}
+
+async function openAs(ctx, label) {
+  await setRoleUi(ctx, label);
+  await ctx.page.goto(ctx.baseUrl + `/clients/${st(ctx).clientId}`);
+  await ctx.page.getByRole('article', { name: new RegExp(st(ctx).changeId) }).waitFor();
+}
+function approveButton(ctx) {
+  return ctx.page
+    .getByRole('article', { name: new RegExp(st(ctx).changeId) })
+    .getByRole('button', { name: 'Approve address change' });
+}
+async function nextApprover(ctx, label) {
+  const t = (await ctx.page.getByText(/next required approver|waits for/i).allTextContents()).join(
+    ' | ',
+  );
+  const m =
+    t.match(/next required approver is ([^.]*)\./i) || t.match(/waits for ([^.]*?) approval/i);
+  ctx.assert(m && m[1].includes(label), `confirmation: ${t}`);
+}
+async function summaryText(ctx) {
+  const stat = ctx.page.locator('.stat').filter({ hasText: 'Address changes to approve' });
+  return (await stat.textContent()) || '';
 }
