@@ -14,10 +14,12 @@ import { Steps, type Step } from '../components/Steps.tsx';
 import { useToast } from '../components/Toast.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import {
+  APPROVAL_ORDER,
   approverRole,
   canApproveAddressChange,
   changesState,
   formatAddress,
+  isFinalApprovalStage,
   isPending,
 } from '../domain/address.ts';
 import { ROLE_LABELS } from '../domain/roles.ts';
@@ -189,7 +191,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so a ${latest ? approverLabel(latest) : 'reviewer'} must approve this change. The current address stays effective until then.`,
+          : `The state changes, so ${APPROVAL_CHAIN} must approve this change in turn. The current address stays effective until then.`,
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -201,9 +203,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? `A move to another state needs approval from ${APPROVAL_CHAIN}, in that order.`
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. Approval is required from ${APPROVAL_CHAIN}, in that order, before this change takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (
@@ -243,6 +245,8 @@ function AddressChangeForm({
   );
 }
 
+const APPROVAL_CHAIN = APPROVAL_ORDER.map((r) => ROLE_LABELS[r]).join(' then ');
+
 /** The name of the role that must approve this change next. */
 function approverLabel(change: AddressChange): string {
   const role = approverRole(change);
@@ -255,16 +259,33 @@ function approverLabel(change: AddressChange): string {
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
+  const taxStage = isFinalApprovalStage(change);
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
     steps.push({
-      label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      label: 'Supervising Principal approval',
+      caption:
+        taxStage || !waiting
+          ? approvals[APPROVAL_ORDER.indexOf('SUPERVISING_PRINCIPAL')]?.actor
+          : canApprove
+            ? 'Needs you'
+            : 'Waiting for approval',
+      state: waiting && !taxStage ? 'current' : 'done',
+    });
+    steps.push({
+      label: 'Tax Operations approval',
+      caption: !waiting
+        ? approvals[APPROVAL_ORDER.indexOf('TAX_OPERATIONS')]?.actor
+        : taxStage
+          ? canApprove
+            ? 'Needs you'
+            : 'Waiting for approval'
+          : 'After Supervising Principal',
+      state: !waiting ? 'done' : taxStage ? 'current' : 'upcoming',
     });
   }
   steps.push({
@@ -303,7 +324,7 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+          ? `Approved. The change now waits for ${approverLabel(updated)} approval.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
@@ -370,7 +391,11 @@ function AddressChangeCard({
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="body-sm">
+                  {!isFinalApprovalStage(change)
+                    ? 'The change then moves to Tax Operations approval.'
+                    : 'The new address takes effect as soon as you approve.'}
+                </p>
               </div>
               <button
                 className="btn btn-primary"
@@ -385,7 +410,7 @@ function AddressChangeCard({
             </div>
           ) : (
             <Locked>
-              Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
+              Waiting for {approverLabel(change)} approval. Switch role in the top bar to approve.
             </Locked>
           )}
         </div>

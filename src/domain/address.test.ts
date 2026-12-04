@@ -95,6 +95,9 @@ describe('proposeAddressChange', () => {
 
 describe('approveAddressChange', () => {
   const pending = proposeAddressChange(client, newYork, false, { id: 'AC-1', actor: advisor, now });
+  const stage1 = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+  const taxOps = DEMO_USERS.TAX_OPERATIONS;
+  const otherTax = { name: 'Morgan Ellis', role: 'TAX_OPERATIONS' as const };
 
   it('names the Supervising Principal as the approver of a pending move', () => {
     expect(approverRole(pending.change)).toBe('SUPERVISING_PRINCIPAL');
@@ -102,31 +105,74 @@ describe('approveAddressChange', () => {
     expect(canApproveAddressChange(pending.change, advisor)).toBe(false);
   });
 
-  it('makes the new address effective when the Supervising Principal approves', () => {
-    const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+  it('moves to Tax Operations after the Supervising Principal approves', () => {
+    expect(stage1.change.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
+    expect(stage1.client.effectiveAddress).toEqual(client.effectiveAddress);
+    expect(approverRole(stage1.change)).toBe('TAX_OPERATIONS');
+    expect(stage1.change.history.at(-1)).toMatchObject({
+      action: 'Approved',
+      actor: principal.name,
+      role: 'SUPERVISING_PRINCIPAL',
+    });
+  });
+
+  it('makes the new address effective when Tax Operations approves', () => {
+    const result = approveAddressChange(stage1.client, stage1.change, { actor: taxOps, now });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
       'Approved',
+      'Approved',
       'Address effective',
+    ]);
+    expect(
+      result.change.history
+        .filter((e) => e.action === 'Approved')
+        .map((e) => [e.actor, e.role, e.at]),
+    ).toEqual([
+      [principal.name, 'SUPERVISING_PRINCIPAL', now],
+      [taxOps.name, 'TAX_OPERATIONS', now],
     ]);
   });
 
-  it('only lets a Supervising Principal approve', () => {
+  it('only lets the role the change is waiting for approve it', () => {
+    expect(canApproveAddressChange(stage1.change, taxOps)).toBe(true);
+    expect(canApproveAddressChange(stage1.change, principal)).toBe(false);
+    expect(() =>
+      approveAddressChange(stage1.client, stage1.change, { actor: principal, now }),
+    ).toThrow('You need the Tax Operations role to approve an address change.');
+    expect(() =>
+      approveAddressChange(stage1.client, stage1.change, { actor: advisor, now }),
+    ).toThrow('You need the Tax Operations role to approve an address change.');
+  });
+
+  it('rejects the second approval from the person who gave the first one', () => {
+    expect(() =>
+      approveAddressChange(stage1.client, stage1.change, {
+        actor: { name: principal.name, role: 'TAX_OPERATIONS' },
+        now,
+      }),
+    ).toThrow(/different person/);
+  });
+
+  it('only lets a Supervising Principal approve the first stage', () => {
     expect(() =>
       approveAddressChange(pending.client, pending.change, { actor: advisor, now }),
+    ).toThrow('You need the Supervising Principal role to approve an address change.');
+    expect(() =>
+      approveAddressChange(pending.client, pending.change, { actor: taxOps, now }),
     ).toThrow('You need the Supervising Principal role to approve an address change.');
   });
 
   it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
-      actor: principal,
+    const approved = approveAddressChange(stage1.client, stage1.change, {
+      actor: otherTax,
       now,
     });
     expect(() =>
-      approveAddressChange(approved.client, approved.change, { actor: principal, now }),
+      approveAddressChange(approved.client, approved.change, { actor: otherTax, now }),
     ).toThrow(/not waiting/);
   });
 });
