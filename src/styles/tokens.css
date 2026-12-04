@@ -110,3 +110,52 @@ body {
   background: var(--canvas);
   font-variant-numeric: tabular-nums;
 }
+
+/* Dark theme: the app is always displayed dark, by inverting the neutral and tint tokens. */
+:root {
+  color-scheme: dark;
+  --ink-900: #fafafa;
+  --ink-800: #e4e4e7;
+  --ink-700: #d4d4d8;
+  --ink-600: #a1a1aa;
+  --ink-500: #a1a1aa;
+  --ink-400: #71717a;
+  --ink-300: #52525b;
+  --ink-200: #3f3f46;
+
+  --surface-sunken: #18181b;
+  --canvas: #09090b;
+  --surface: #131316;
+  --scrim: rgba(0, 0, 0, 0.65);
+
+  --flag-900: #fdebe0;
+  --flag-800: #fabc94;
+  --flag-700: #f98c4d;
+  --flag-100: #3a1d0b;
+  --flag-050: #25140a;
+
+  --stop-700: #fb7185;
+  --stop-500: #f43f5e;
+  --stop-100: #4c0519;
+  --stop-050: #2d0a14;
+
+  --draft-700: #c4b5fd;
+  --draft-100: #2e1065;
+  --draft-050: #1e1040;
+
+  --ok-700: #34d399;
+  --ok-500: #10b981;
+  --ok-100: #064e3b;
+  --ok-050: #052e22;
+
+  --info-700: #93c5fd;
+  --info-500: #60a5fa;
+  --info-100: #1e3a8a;
+  --info-050: #172554;
+
+  --ring: 0 0 0 1px #3f3f46;
+  --e-1: 0 0 0 1px #3f3f46, 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --e-2: 0 0 0 1px #3f3f46, 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+  --e-3: 0 0 0 1px #3f3f46, 0 10px 15px -3px rgba(0, 0, 0, 0.6);
+  --focus-ring: 0 0 0 2px #09090b, 0 0 0 4px #fafafa;
+}
