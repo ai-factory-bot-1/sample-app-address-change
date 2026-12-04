@@ -40,10 +40,44 @@ describe('client address change', () => {
     await actAs('Supervising Principal');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
 
+    expect(
+      await screen.findByText(/Approved\. The change now waits for Tax Operations/),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
+    expect(within(card).getByText('Supervising Principal approval')).toBeInTheDocument();
+    expect(within(card).getByText('Tax Operations approval')).toBeInTheDocument();
+
+    await actAs('Tax Operations');
+    await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+
     expect(await screen.findByText('Approved. The new address is effective.')).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent(
       '200 Park Avenue, New York, NY 10166',
     );
+  });
+
+  it('names Tax Operations as the role still needed and offers the new acting role', async () => {
+    openApp('/clients/C-1001');
+    const user = userEvent.setup();
+    await screen.findByTestId('effective-address');
+    await user.type(screen.getByLabelText('Street address'), '200 Park Avenue');
+    await user.type(screen.getByLabelText('City'), 'New York');
+    await user.selectOptions(screen.getByLabelText('State'), 'NY');
+    await user.type(screen.getByLabelText('ZIP code'), '10166');
+    await user.click(screen.getByRole('button', { name: 'Submit address change' }));
+
+    const card = await screen.findByRole('article', { name: 'Address change AC-2' });
+    await actAs('Supervising Principal');
+    await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+    await screen.findByText(/Approved\. The change now waits for Tax Operations/);
+
+    expect(within(card).queryByRole('button', { name: 'Approve address change' })).toBeNull();
+    expect(within(card).getByText(/Waiting for Tax Operations/)).toBeInTheDocument();
+
+    await actAs('Tax Operations');
+    expect(screen.getByLabelText('Acting as')).toHaveValue('TAX_OPERATIONS');
+    expect(screen.getByText('Taylor Reed')).toBeInTheDocument();
+    expect(screen.getByText('TR')).toBeInTheDocument();
   });
 
   it('shows field errors from the server', async () => {

@@ -249,23 +249,43 @@ function approverLabel(change: AddressChange): string {
   return role ? ROLE_LABELS[role] : 'reviewer';
 }
 
+/** The approver label with an article where the role name needs one. */
+function approverWaitLabel(change: AddressChange): string {
+  const role = approverRole(change);
+  return role === 'SUPERVISING_PRINCIPAL'
+    ? `a ${ROLE_LABELS[role]}`
+    : role
+      ? ROLE_LABELS[role]
+      : 'a reviewer';
+}
+
 /**
  * The steps an address change goes through. A same-state change has no approval step.
  * The step waiting for a person is `current`.
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const nextRole = approverRole(change);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
   const last = change.history[change.history.length - 1];
+  const approvalStep = (label: string, role: 'SUPERVISING_PRINCIPAL' | 'TAX_OPERATIONS'): Step => {
+    const approval = approvals.find((event) => event.role === role);
+    if (approval && approval.role !== 'SYSTEM') {
+      return { label, caption: ROLE_LABELS[approval.role], state: 'done' };
+    }
+    const current = waiting && nextRole === role;
+    return {
+      label,
+      caption: current ? (canApprove ? 'Needs you' : 'Waiting for approval') : undefined,
+      state: current ? 'current' : 'upcoming',
+    };
+  };
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
-    steps.push({
-      label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
-    });
+    steps.push(approvalStep('Supervising Principal approval', 'SUPERVISING_PRINCIPAL'));
+    steps.push(approvalStep('Tax Operations approval', 'TAX_OPERATIONS'));
   }
   steps.push({
     label: 'In effect',
@@ -303,7 +323,7 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+          ? `Approved. The change now waits for ${approverLabel(updated)}.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
@@ -370,7 +390,11 @@ function AddressChangeCard({
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="body-sm">
+                  {change.status === 'PENDING_PRINCIPAL_APPROVAL'
+                    ? 'The change then waits for Tax Operations approval.'
+                    : 'The new address takes effect as soon as you approve.'}
+                </p>
               </div>
               <button
                 className="btn btn-primary"
@@ -385,7 +409,7 @@ function AddressChangeCard({
             </div>
           ) : (
             <Locked>
-              Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
+              Waiting for {approverWaitLabel(change)}. Switch role in the top bar to approve.
             </Locked>
           )}
         </div>
