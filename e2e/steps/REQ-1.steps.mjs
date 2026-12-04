@@ -475,7 +475,13 @@ export default [
     patterns: ['the summary reflects Tax Operations as the next approver'],
     run: async (ctx) => {
       const text = await ctx.page.locator('.summary').innerText();
-      ctx.assert(/Tax Operations/i.test(text), `Summary does not mention Tax Operations: ${text}`);
+      const m = text.match(/ADDRESS CHANGES? TO APPROVE[\s\S]*?(?=NO OPEN CHANGES|$)/i);
+      ctx.assert(m, `Approval summary item missing: ${text}`);
+      // The viewer is Tax Operations, so "Waiting for you" also names them as next approver.
+      ctx.assert(
+        /Tax Operations|waiting for you/i.test(m[0]),
+        `Approval summary does not show Tax Operations as next approver: ${m[0]}`,
+      );
     },
   },
 ];
