@@ -1951,3 +1951,40 @@ button {
     transition: none !important;
   }
 }
+
+/* ---------- Dark theme (Clients screens) ---------- */
+.theme-dark {
+  --ink-900: #fafafa;
+  --ink-800: #e4e4e7;
+  --ink-700: #d4d4d8;
+  --ink-600: #b4b4bc;
+  --ink-500: #a1a1aa;
+  --ink-400: #71717a;
+  --ink-300: #52525b;
+  --ink-200: #3f3f46;
+  --surface-sunken: #1c1c20;
+  --canvas: #09090b;
+  --surface: #18181b;
+  --flag-800: #fdd5bd;
+  --flag-700: #fb9a5c;
+  --flag-100: #442009;
+  --flag-050: #1f130b;
+  --stop-700: #fda4af;
+  --stop-100: #4c0519;
+  --ok-700: #6ee7b7;
+  --ok-100: #064e3b;
+  --info-700: #93c5fd;
+  --info-100: #1e3a8a;
+  --hairline: rgba(250, 250, 250, 0.1);
+  --shadow-card: 0 0 0 1px rgba(250, 250, 250, 0.08);
+  --shadow-control: 0 0 0 1px rgba(250, 250, 250, 0.14);
+  --shadow-control-hover: 0 0 0 1px rgba(250, 250, 250, 0.26);
+  --ring-input: 0 0 0 4px rgba(250, 250, 250, 0.16);
+  color: var(--ink-700);
+  background: var(--canvas);
+  color-scheme: dark;
+  min-height: calc(100vh - var(--topbar));
+  max-width: none;
+  /* extend the dark background across the full main area */
+  padding-inline: max(var(--s-10), calc((100% - 1240px) / 2 + var(--s-10)));
+}
