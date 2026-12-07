@@ -103,12 +103,17 @@ describe('approveAddressChange', () => {
   });
 
   it('makes the new address effective when the Supervising Principal approves', () => {
-    const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const result = approveAddressChange(first.client, first.change, {
+      actor: DEMO_USERS.TAX_OPERATIONS,
+      now,
+    });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
+      'Approved',
       'Approved',
       'Address effective',
     ]);
@@ -121,12 +126,70 @@ describe('approveAddressChange', () => {
   });
 
   it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
-      actor: principal,
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const approved = approveAddressChange(first.client, first.change, {
+      actor: DEMO_USERS.TAX_OPERATIONS,
       now,
     });
     expect(() =>
       approveAddressChange(approved.client, approved.change, { actor: principal, now }),
     ).toThrow(/not waiting/);
+  });
+});
+
+describe('two-step out-of-state approval', () => {
+  const client = {
+    id: 'C-1',
+    name: 'X',
+    email: 'x@y.z',
+    accountNumber: 'WS-1',
+    accountType: 'INDIVIDUAL' as const,
+    effectiveAddress: { line1: '1 A St', city: 'Austin', state: 'TX', postalCode: '73301' },
+    openedAt: '2024-01-01T00:00:00Z',
+  };
+  const proposed = { line1: '2 B St', city: 'Miami', state: 'FL', postalCode: '33101' };
+  const start = () =>
+    proposeAddressChange(client, proposed, false, {
+      id: 'AC-1',
+      actor: DEMO_USERS.ADVISOR,
+      now: 't0',
+    });
+
+  it('needs the Supervising Principal then Tax Operations', () => {
+    const { change } = start();
+    expect(() =>
+      approveAddressChange(client, change, { actor: DEMO_USERS.TAX_OPERATIONS, now: 't1' }),
+    ).toThrow('Supervising Principal');
+    const first = approveAddressChange(client, change, {
+      actor: DEMO_USERS.SUPERVISING_PRINCIPAL,
+      now: 't1',
+    });
+    expect(first.change.status).toBe('PENDING_TAX_APPROVAL');
+    expect(first.client.effectiveAddress.state).toBe('TX');
+    expect(() =>
+      approveAddressChange(client, first.change, {
+        actor: DEMO_USERS.SUPERVISING_PRINCIPAL,
+        now: 't2',
+      }),
+    ).toThrow('Tax Operations');
+    const second = approveAddressChange(client, first.change, {
+      actor: DEMO_USERS.TAX_OPERATIONS,
+      now: 't2',
+    });
+    expect(second.change.status).toBe('EFFECTIVE');
+    expect(second.client.effectiveAddress.state).toBe('FL');
+  });
+
+  it('refuses the same person twice', () => {
+    const first = approveAddressChange(client, start().change, {
+      actor: DEMO_USERS.SUPERVISING_PRINCIPAL,
+      now: 't1',
+    });
+    expect(() =>
+      approveAddressChange(client, first.change, {
+        actor: { name: DEMO_USERS.SUPERVISING_PRINCIPAL.name, role: 'TAX_OPERATIONS' },
+        now: 't2',
+      }),
+    ).toThrow('already approved');
   });
 });
