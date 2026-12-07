@@ -47,7 +47,40 @@ describe('address-change API', () => {
       actor: { name: 'Taylor Brooks', role: 'TAX_OPERATIONS' },
     });
     expect(final.status).toBe(200);
-    expect((final.body as ClientView).client.effectiveAddress).toEqual(newYork);
+    const finalView = final.body as ClientView;
+    expect(finalView.client.effectiveAddress).toEqual(newYork);
+    expect(finalView.addressChanges[0]?.history.map((event) => event.action)).toEqual([
+      'Address change requested',
+      'Sent for approval',
+      'Approved',
+      'Approved',
+      'Address effective',
+    ]);
+    const approvals = finalView.addressChanges[0]?.history.filter(
+      (event) => event.action === 'Approved',
+    );
+    expect(approvals?.map(({ actor, role }) => ({ actor, role }))).toEqual([
+      { actor: principal.name, role: 'SUPERVISING_PRINCIPAL' },
+      { actor: 'Taylor Brooks', role: 'TAX_OPERATIONS' },
+    ]);
+    expect(approvals?.every((event) => !Number.isNaN(Date.parse(event.at)))).toBe(true);
+  });
+
+  it('rejects a Tax Operations approval from the principal approver and stays pending', async () => {
+    const { handle } = createTestApi();
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+
+    const rejected = await handle('POST', '/api/address-changes/AC-2/approve', {
+      actor: { name: principal.name, role: 'TAX_OPERATIONS' },
+    });
+    expect(rejected.status).toBe(403);
+    expect((rejected.body as ApiErrorBody).error.message).toMatch(/different person/);
+    const view = (await handle('GET', '/api/clients/C-1001')).body as ClientView;
+    expect(view.addressChanges[0]?.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
   });
 
   it('returns field errors for an invalid address and saves nothing', async () => {

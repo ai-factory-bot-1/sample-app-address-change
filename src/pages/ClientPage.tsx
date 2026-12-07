@@ -251,11 +251,13 @@ function approverLabel(change: AddressChange): string {
 
 /**
  * The steps an address change goes through. A same-state change has no approval step.
- * The step waiting for a person is `current`.
+ * A step that still needs approval is `current`.
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
   const approvals = change.history.filter((event) => event.action === 'Approved');
+  const principalApproval = approvals[0];
+  const taxApproval = approvals[1];
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
@@ -268,7 +270,9 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
           ? canApprove
             ? 'Needs you'
             : 'Waiting for Supervising Principal'
-          : approvals[0]?.actor,
+          : principalApproval
+            ? `Approved by ${principalApproval.actor} (${ROLE_LABELS.SUPERVISING_PRINCIPAL} approval)`
+            : undefined,
       state: change.status === 'PENDING_PRINCIPAL_APPROVAL' ? 'current' : 'done',
     });
     steps.push({
@@ -278,11 +282,14 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
           ? canApprove
             ? 'Needs you'
             : 'Waiting for Tax Operations'
-          : change.status === 'EFFECTIVE'
-            ? approvals[1]?.actor
-            : 'After principal approval',
+          : change.status === 'PENDING_PRINCIPAL_APPROVAL'
+            ? 'Awaiting approval after principal approval'
+            : taxApproval
+              ? `Approved by ${taxApproval.actor} (${ROLE_LABELS.TAX_OPERATIONS} approval)`
+              : undefined,
       state:
-        change.status === 'PENDING_TAX_OPERATIONS_APPROVAL'
+        change.status === 'PENDING_TAX_OPERATIONS_APPROVAL' ||
+        change.status === 'PENDING_PRINCIPAL_APPROVAL'
           ? 'current'
           : change.status === 'EFFECTIVE'
             ? 'done'
@@ -385,6 +392,13 @@ function AddressChangeCard({
           </div>
         )}
       </div>
+
+      {waiting && (
+        <p className="card-foot pending-note">
+          <i className="dot" aria-hidden="true" />
+          <span>The current address stays in effect until approval.</span>
+        </p>
+      )}
 
       {waiting && (
         <div className="card-section approval">
