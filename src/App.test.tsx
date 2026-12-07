@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestApi, fetchFor } from '../server/testing.ts';
@@ -31,15 +31,20 @@ describe('client address change', () => {
     await user.type(screen.getByLabelText('ZIP code'), '10166');
     await user.click(screen.getByRole('button', { name: 'Submit address change' }));
 
-    expect(await screen.findByText(/Supervising Principal must approve/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Supervising Principal and then Tax Operations must approve/),
+    ).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
     const card = screen.getByRole('article', { name: 'Address change AC-2' });
     expect(within(card).getByText('Awaiting approval')).toBeInTheDocument();
     expect(within(card).getByText('State tax residency certification')).toBeInTheDocument();
 
     await actAs('Supervising Principal');
-    await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+    await user.click(await screen.findByRole('button', { name: 'Approve address change' }));
 
+    await waitFor(() => expect(screen.getByText(/waits for Tax Operations/)).toBeInTheDocument());
+    await actAs('Tax Operations');
+    await user.click(await screen.findByRole('button', { name: 'Approve address change' }));
     expect(await screen.findByText('Approved. The new address is effective.')).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent(
       '200 Park Avenue, New York, NY 10166',
