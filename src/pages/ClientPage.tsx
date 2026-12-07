@@ -325,7 +325,7 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Supervising Principal approval recorded. Tax Operations approval is still required before the new address is effective.`
+          ? `Supervising Principal approval recorded. Tax Operations approval is still required before the new address takes effect.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {

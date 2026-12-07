@@ -134,6 +134,33 @@ describe('approveAddressChange', () => {
     ]);
   });
 
+  it('records both approvals in order with the approver name, role and time', () => {
+    const earlier = pending.change.history;
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(first.change.history.slice(0, earlier.length)).toEqual(earlier);
+    expect(first.change.history.at(-1)).toEqual({
+      at: now,
+      actor: principal.name,
+      role: 'SUPERVISING_PRINCIPAL',
+      action: 'Approved',
+      detail: 'Supervising Principal approved the change.',
+    });
+
+    const later = '2026-11-23T16:00:00.000Z';
+    const second = approveAddressChange(first.client, first.change, { actor: taxOps, now: later });
+    expect(second.change.history.slice(0, first.change.history.length)).toEqual(
+      first.change.history,
+    );
+    expect(
+      second.change.history
+        .filter((event) => event.action === 'Approved')
+        .map((event) => [event.actor, event.role, event.at]),
+    ).toEqual([
+      [principal.name, 'SUPERVISING_PRINCIPAL', now],
+      [taxOps.name, 'TAX_OPERATIONS', later],
+    ]);
+  });
+
   it('only lets a Supervising Principal approve', () => {
     expect(() =>
       approveAddressChange(pending.client, pending.change, { actor: advisor, now }),

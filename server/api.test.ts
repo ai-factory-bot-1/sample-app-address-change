@@ -72,6 +72,44 @@ describe('address-change API', () => {
     });
     const result = await handle('POST', '/api/address-changes/AC-2/approve', { actor: advisor });
     expect(result.status).toBe(403);
+    expect((result.body as ApiErrorBody).error.message).toBe(
+      'You need the Supervising Principal role to approve an address change.',
+    );
+  });
+
+  it('requires Tax Operations after the principal approves', async () => {
+    const { handle } = createTestApi();
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+
+    for (const actor of [advisor, operations, principal]) {
+      const result = await handle('POST', '/api/address-changes/AC-2/approve', { actor });
+      expect(result.status).toBe(403);
+      expect((result.body as ApiErrorBody).error.message).toBe(
+        'You need the Tax Operations role to approve an address change.',
+      );
+    }
+    const view = (await handle('GET', '/api/clients/C-1001')).body as ClientView;
+    expect(view.addressChanges[0]?.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
+  });
+
+  it('refuses a Tax Operations approval from the principal approver', async () => {
+    const { handle } = createTestApi();
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+    const result = await handle('POST', '/api/address-changes/AC-2/approve', {
+      actor: { name: principal.name, role: 'TAX_OPERATIONS' },
+    });
+    expect(result.status).toBe(403);
+    expect((result.body as ApiErrorBody).error.message).toMatch(/different person/);
+    const view = (await handle('GET', '/api/clients/C-1001')).body as ClientView;
+    expect(view.addressChanges[0]?.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
   });
 
   it('makes a same-state change effective at once and leaves nothing pending', async () => {
