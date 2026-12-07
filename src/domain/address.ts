@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DomainError } from './errors.ts';
-import { requireRole, ROLE_LABELS } from './roles.ts';
+import { requireRole } from './roles.ts';
 import type { Actor, Address, AddressChange, AddressChangeStatus, Client, Role } from './types.ts';
 
 // prettier-ignore
@@ -38,7 +38,6 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
-  PENDING_TAX_OPERATIONS_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
@@ -150,7 +149,7 @@ export function proposeAddressChange(
           actor: 'System',
           role: 'SYSTEM',
           action: 'Sent for approval',
-          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval, then Tax Operations approval, required.`,
+          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval required.`,
         },
       ],
     },
@@ -172,32 +171,6 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
-  const approved = {
-    at: now,
-    actor: actor.name,
-    role: actor.role,
-    action: 'Approved',
-    detail: `${ROLE_LABELS[actor.role]} approved the change.`,
-  } as const;
-  if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
-    return {
-      client,
-      change: {
-        ...change,
-        status: 'PENDING_TAX_OPERATIONS_APPROVAL',
-        history: [...change.history, approved],
-      },
-    };
-  }
-  const first = change.history.find(
-    (event) => event.action === 'Approved' && event.role === 'SUPERVISING_PRINCIPAL',
-  );
-  if (first && first.actor === actor.name) {
-    throw new DomainError(
-      'FORBIDDEN',
-      'Tax Operations approval must come from a different person than the Supervising Principal.',
-    );
-  }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
     change: {
@@ -205,7 +178,13 @@ export function approveAddressChange(
       status: 'EFFECTIVE',
       history: [
         ...change.history,
-        approved,
+        {
+          at: now,
+          actor: actor.name,
+          role: actor.role,
+          action: 'Approved',
+          detail: 'Supervising Principal approved the change.',
+        },
         {
           at: now,
           actor: 'System',

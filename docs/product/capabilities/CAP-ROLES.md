@@ -1,7 +1,7 @@
 ---
 id: CAP-ROLES
 title: Acting-as role selection
-description: There is no login. Users pick Advisor, Supervising Principal, Operations or Tax Operations in the top bar. The browser remembers the choice, and the chosen role decides which actions the app allows.
+description: There is no login. Users pick Advisor, Supervising Principal or Operations in the top bar. The browser remembers the choice, and the chosen role decides which actions the app allows.
 sources:
   - server/api.ts
   - src/components/Avatar.tsx
@@ -16,13 +16,13 @@ sources:
   - src/session.tsx
 behaviors:
   - id: CAP-ROLES-B01
-    description: The system shows an 'Acting as' picker with Advisor, Supervising Principal, Operations and Tax Operations.
+    description: 'The system shows an "Acting as" picker in the top bar with the three roles: Advisor, Supervising Principal and Operations.'
     criteria:
       - given: The app is open on any page
         when: The user looks at the top bar
-        then: A select labelled 'Acting as' offers Advisor, Supervising Principal, Operations and Tax Operations.
+        then: A select labelled "Acting as" is shown. Its options are Advisor, Supervising Principal and Operations.
       - given: The current role is Advisor
-        when: The user opens the 'Acting as' select
+        when: The user opens the "Acting as" select
         then: The selected option is Advisor.
     evidence:
       code:
@@ -119,13 +119,10 @@ behaviors:
     criteria:
       - given: The role is Advisor
         when: The top bar is shown
-        then: It shows Alex Morgan with initials 'AM'.
+        then: It shows the name Alex Morgan with the initials "AM".
       - given: The role is Supervising Principal or Operations
         when: The top bar is shown
-        then: It shows Priya Shah ('PS') or Sam Rivera ('SR'), respectively.
-      - given: The role is Tax Operations
-        when: The top bar is shown
-        then: It shows Taylor Brooks with initials 'TB'.
+        then: It shows Priya Shah ("PS") or Sam Rivera ("SR").
     evidence:
       code:
         - path: src/domain/roles.ts
@@ -144,23 +141,20 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-ROLES-B06
-    description: The system refuses an action when the acting role is not the one required, with a FORBIDDEN error that names the needed role.
+    description: The system refuses an action when the acting role is not the one the action requires, with a FORBIDDEN error that names the needed role.
     criteria:
-      - given: An address change is awaiting its first approval
+      - given: An address change is waiting for approval
         when: An Advisor tries to approve it
-        then: The API answers 403 and the error reads 'You need the Supervising Principal role to approve an address change.'
-      - given: An address change is awaiting its second approval
-        when: A Supervising Principal tries to approve it
-        then: The approval is refused and the error names the Tax Operations role.
+        then: The API answers 403 and the domain error reads "You need the Supervising Principal role to approve an address change."
       - given: The actor is a Supervising Principal
         when: The actor tries to propose an address change with an invalid address
         then: The API answers 403, not 400, because the role is checked first.
       - given: A submitted application
         when: An Advisor tries to approve it
-        then: The error reads 'You need the Operations role to approve an account application.'
+        then: The error reads "You need the Operations role to approve an account application."
       - given: The actor is a Supervising Principal
         when: The actor tries to propose an address change
-        then: The error reads 'You need the Advisor role to propose an address change.'
+        then: The error reads "You need the Advisor role to propose an address change."
     evidence:
       code:
         - path: src/domain/roles.ts
@@ -179,7 +173,6 @@ behaviors:
           symbols:
             - proposeAddressChange
             - approveAddressChange
-            - APPROVER_FOR_STATUS
         - path: src/domain/accountOpening.ts
           symbols:
             - submitApplication
@@ -193,18 +186,16 @@ behaviors:
           name: only lets an Advisor propose a change
         - path: src/domain/address.test.ts
           name: only lets a Supervising Principal approve
-        - path: src/domain/address.test.ts
-          name: keeps the change pending for Tax Operations after the principal approves
         - path: src/domain/accountOpening.test.ts
           name: only lets Operations approve
     provenance: inferred
   - id: CAP-ROLES-B07
-    description: The system checks that the actor sent with a write request has a name and a known role, including Tax Operations, and rejects the request otherwise.
+    description: The system checks that the actor sent with a write request has a name and a known role, and rejects the request otherwise.
     criteria:
-      - given: A POST request body has no actor, an empty name, a name over 80 characters, or an unknown role
+      - given: A POST request body has no actor, an empty name, a name over 80 characters, or a role that is not one of the three
         when: The API reads the actor
-        then: The API answers 400 VALIDATION with 'Check the highlighted fields.' and nothing is saved.
-      - given: A POST request has an actor with a name of 1 to 80 characters and role ADVISOR, SUPERVISING_PRINCIPAL, OPERATIONS or TAX_OPERATIONS
+        then: The API answers 400 VALIDATION with the message "Check the highlighted fields." and nothing is saved.
+      - given: A POST request has an actor with a name of 1 to 80 characters and a known role
         when: The API reads the actor
         then: The actor is accepted and the role check for the action runs next.
     evidence:
@@ -222,9 +213,7 @@ behaviors:
         - path: src/domain/validation.ts
           symbols:
             - toFieldErrors
-      tests:
-        - path: server/api.test.ts
-          name: holds a New Jersey to New York move until the Supervising Principal approves
+      tests: []
     provenance: inferred
   - id: CAP-ROLES-B08
     description: The system throws an error if a component reads the session outside the session provider.
@@ -245,18 +234,18 @@ behaviors:
 
 # Acting-as role selection
 
-There is no login. Users pick Advisor, Supervising Principal, Operations or Tax Operations in the top bar. The browser remembers the choice, and the chosen role decides which actions the app allows.
+There is no login. Users pick Advisor, Supervising Principal or Operations in the top bar. The browser remembers the choice, and the chosen role decides which actions the app allows.
 
 ## Purpose
 
-Demo users switch the role they act as. The role decides who can propose or approve changes, allowing approval flows to be shown without a login system.
+Lets demo users, such as advisors, supervising principals and operations staff, switch the role they act as. The role decides who can propose or approve changes. It exists so the approval flows can be shown without a login system.
 
 ## Behaviors
 
-### CAP-ROLES-B01: The system shows an 'Acting as' picker with Advisor, Supervising Principal, Operations and Tax Operations.
+### CAP-ROLES-B01: The system shows an "Acting as" picker in the top bar with the three roles: Advisor, Supervising Principal and Operations.
 
-- **Given** The app is open on any page, **when** The user looks at the top bar, **then** A select labelled 'Acting as' offers Advisor, Supervising Principal, Operations and Tax Operations..
-- **Given** The current role is Advisor, **when** The user opens the 'Acting as' select, **then** The selected option is Advisor..
+- **Given** The app is open on any page, **when** The user looks at the top bar, **then** A select labelled "Acting as" is shown. Its options are Advisor, Supervising Principal and Operations..
+- **Given** The current role is Advisor, **when** The user opens the "Acting as" select, **then** The selected option is Advisor..
 
 Code: `src/components/Shell.tsx` (`Shell`), `src/components/Field.tsx` (`Select`), `src/domain/roles.ts` (`ROLE_LABELS`), `src/domain/types.ts` (`Role`)
 
@@ -291,34 +280,32 @@ Tests: `src/App.test.tsx`: "sends a move to another state for approval, then app
 
 ### CAP-ROLES-B05: The system shows the acting user's name and initials in the top bar. Each role maps to one fixed demo user.
 
-- **Given** The role is Advisor, **when** The top bar is shown, **then** It shows Alex Morgan with initials 'AM'..
-- **Given** The role is Supervising Principal or Operations, **when** The top bar is shown, **then** It shows Priya Shah ('PS') or Sam Rivera ('SR'), respectively..
-- **Given** The role is Tax Operations, **when** The top bar is shown, **then** It shows Taylor Brooks with initials 'TB'..
+- **Given** The role is Advisor, **when** The top bar is shown, **then** It shows the name Alex Morgan with the initials "AM"..
+- **Given** The role is Supervising Principal or Operations, **when** The top bar is shown, **then** It shows Priya Shah ("PS") or Sam Rivera ("SR")..
 
 Code: `src/domain/roles.ts` (`DEMO_USERS`), `src/components/Shell.tsx` (`Shell`), `src/components/Avatar.tsx` (`Avatar`, `initials`), `src/session.tsx` (`ActorProvider`)
 
 Tests: none yet
 
-### CAP-ROLES-B06: The system refuses an action when the acting role is not the one required, with a FORBIDDEN error that names the needed role.
+### CAP-ROLES-B06: The system refuses an action when the acting role is not the one the action requires, with a FORBIDDEN error that names the needed role.
 
-- **Given** An address change is awaiting its first approval, **when** An Advisor tries to approve it, **then** The API answers 403 and the error reads 'You need the Supervising Principal role to approve an address change.'.
-- **Given** An address change is awaiting its second approval, **when** A Supervising Principal tries to approve it, **then** The approval is refused and the error names the Tax Operations role..
+- **Given** An address change is waiting for approval, **when** An Advisor tries to approve it, **then** The API answers 403 and the domain error reads "You need the Supervising Principal role to approve an address change.".
 - **Given** The actor is a Supervising Principal, **when** The actor tries to propose an address change with an invalid address, **then** The API answers 403, not 400, because the role is checked first..
-- **Given** A submitted application, **when** An Advisor tries to approve it, **then** The error reads 'You need the Operations role to approve an account application.'.
-- **Given** The actor is a Supervising Principal, **when** The actor tries to propose an address change, **then** The error reads 'You need the Advisor role to propose an address change.'.
+- **Given** A submitted application, **when** An Advisor tries to approve it, **then** The error reads "You need the Operations role to approve an account application.".
+- **Given** The actor is a Supervising Principal, **when** The actor tries to propose an address change, **then** The error reads "You need the Advisor role to propose an address change.".
 
-Code: `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`), `src/domain/errors.ts` (`DomainError`), `server/api.ts` (`createApi`, `STATUS`, `errorResponse`), `src/domain/address.ts` (`proposeAddressChange`, `approveAddressChange`, `APPROVER_FOR_STATUS`), `src/domain/accountOpening.ts` (`submitApplication`, `approveApplication`)
+Code: `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`), `src/domain/errors.ts` (`DomainError`), `server/api.ts` (`createApi`, `STATUS`, `errorResponse`), `src/domain/address.ts` (`proposeAddressChange`, `approveAddressChange`), `src/domain/accountOpening.ts` (`submitApplication`, `approveApplication`)
 
-Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `server/api.test.ts`: "checks the role before validating the address (403, not 400)"; `src/domain/address.test.ts`: "only lets an Advisor propose a change"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"; `src/domain/address.test.ts`: "keeps the change pending for Tax Operations after the principal approves"; `src/domain/accountOpening.test.ts`: "only lets Operations approve"
+Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `server/api.test.ts`: "checks the role before validating the address (403, not 400)"; `src/domain/address.test.ts`: "only lets an Advisor propose a change"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"; `src/domain/accountOpening.test.ts`: "only lets Operations approve"
 
-### CAP-ROLES-B07: The system checks that the actor sent with a write request has a name and a known role, including Tax Operations, and rejects the request otherwise.
+### CAP-ROLES-B07: The system checks that the actor sent with a write request has a name and a known role, and rejects the request otherwise.
 
-- **Given** A POST request body has no actor, an empty name, a name over 80 characters, or an unknown role, **when** The API reads the actor, **then** The API answers 400 VALIDATION with 'Check the highlighted fields.' and nothing is saved..
-- **Given** A POST request has an actor with a name of 1 to 80 characters and role ADVISOR, SUPERVISING_PRINCIPAL, OPERATIONS or TAX_OPERATIONS, **when** The API reads the actor, **then** The actor is accepted and the role check for the action runs next..
+- **Given** A POST request body has no actor, an empty name, a name over 80 characters, or a role that is not one of the three, **when** The API reads the actor, **then** The API answers 400 VALIDATION with the message "Check the highlighted fields." and nothing is saved..
+- **Given** A POST request has an actor with a name of 1 to 80 characters and a known role, **when** The API reads the actor, **then** The actor is accepted and the role check for the action runs next..
 
 Code: `server/api.ts` (`actorSchema`, `actorBodySchema`, `readActor`, `parse`, `createApi`), `src/domain/roles.ts` (`ROLE_LABELS`), `src/domain/validation.ts` (`toFieldErrors`)
 
-Tests: `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"
+Tests: none yet
 
 ### CAP-ROLES-B08: The system throws an error if a component reads the session outside the session provider.
 
@@ -330,19 +317,19 @@ Tests: none yet
 
 ## Business rules
 
-- There are four acting roles: ADVISOR, SUPERVISING_PRINCIPAL, OPERATIONS and TAX_OPERATIONS. They are shown as Advisor, Supervising Principal, Operations and Tax Operations.
-- Each role has one fixed demo user: Alex Morgan (Advisor), Priya Shah (Supervising Principal), Sam Rivera (Operations) and Taylor Brooks (Tax Operations).
+- There are exactly three roles: ADVISOR, SUPERVISING_PRINCIPAL and OPERATIONS. They are shown as Advisor, Supervising Principal and Operations.
+- Each role has one fixed demo user: Alex Morgan (Advisor), Priya Shah (Supervising Principal) and Sam Rivera (Operations).
 - The default role is Advisor.
-- Advisor proposes address changes and submits applications. Supervising Principal approves the first stage of an out-of-state address change, Tax Operations approves the second, and Operations approves applications.
-- The role is checked before the input is validated for address-change and application submissions, so a wrong role gets 403 even when the input is also invalid.
+- Each action allows one role only: Advisor proposes address changes and submits applications, the Supervising Principal approves address changes, and Operations approves applications.
+- The role is checked before the input is validated, so a wrong role gets 403 even when the input is also invalid.
 - History entries can also have the role SYSTEM. SYSTEM is not selectable in the picker.
 
 ## Workflows
 
 ### Switch the acting role
 
-1. The user opens the 'Acting as' select in the top bar.
-2. The user chooses Advisor, Supervising Principal, Operations or Tax Operations.
+1. The user opens the "Acting as" select in the top bar.
+2. The user chooses Advisor, Supervising Principal or Operations.
 3. The session saves the role in local storage and updates the acting user.
 4. The top bar shows the new user's name and initials.
 5. Open pages show or hide actions to match the new role.
