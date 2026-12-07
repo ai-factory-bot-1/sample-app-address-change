@@ -195,7 +195,7 @@ export function approveAddressChange(
   if (first && first.actor === actor.name) {
     throw new DomainError(
       'FORBIDDEN',
-      'Tax Operations approval must come from a different person than the Supervising Principal.',
+      'The second approval must come from a different person than the Supervising Principal.',
     );
   }
   return {

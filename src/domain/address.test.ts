@@ -117,7 +117,9 @@ describe('approveAddressChange', () => {
         actor: { name: principal.name, role: 'TAX_OPERATIONS' },
         now,
       }),
-    ).toThrow(/different person/);
+    ).toThrow(
+      'The second approval must come from a different person than the Supervising Principal.',
+    );
   });
 
   it('makes the new address effective when Tax Operations approves', () => {
