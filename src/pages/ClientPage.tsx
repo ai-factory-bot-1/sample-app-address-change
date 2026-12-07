@@ -262,7 +262,7 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   ];
   if (change.changesState) {
     steps.push({
-      label: 'Principal approval',
+      label: 'Supervising Principal approval',
       caption:
         change.status === 'PENDING_PRINCIPAL_APPROVAL'
           ? canApprove
@@ -280,7 +280,7 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
             : 'Waiting for Tax Operations'
           : change.status === 'EFFECTIVE'
             ? approvals[1]?.actor
-            : 'After principal approval',
+            : 'After Supervising Principal approval',
       state:
         change.status === 'PENDING_TAX_OPERATIONS_APPROVAL'
           ? 'current'
