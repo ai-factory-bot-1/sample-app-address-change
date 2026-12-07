@@ -32,13 +32,28 @@ describe('client address change', () => {
     await user.click(screen.getByRole('button', { name: 'Submit address change' }));
 
     expect(await screen.findByText(/Supervising Principal must approve/)).toBeInTheDocument();
+    expect(await screen.findByText(/then Tax Operations must approve/)).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
     const card = screen.getByRole('article', { name: 'Address change AC-2' });
     expect(within(card).getByText('Awaiting approval')).toBeInTheDocument();
     expect(within(card).getByText('State tax residency certification')).toBeInTheDocument();
+    expect(within(card).getByText('Supervising Principal approval')).toBeInTheDocument();
+    expect(within(card).getByText('Tax Operations approval')).toBeInTheDocument();
 
     await actAs('Supervising Principal');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+
+    expect(
+      await screen.findByText('Approved. The change is pending Tax Operations approval.'),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
+
+    await actAs('Tax Operations');
+    await user.click(
+      within(screen.getByRole('article', { name: 'Address change AC-2' })).getByRole('button', {
+        name: 'Approve address change',
+      }),
+    );
 
     expect(await screen.findByText('Approved. The new address is effective.')).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent(

@@ -10,7 +10,8 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
+import { approverForStatus, formatAddress } from '../domain/address.ts';
+import { ROLE_LABELS } from '../domain/roles.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -23,7 +24,22 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = actor.role === 'SUPERVISING_PRINCIPAL';
+  const pendingApprovers = new Set(
+    clients.flatMap((c) =>
+      c.pendingChangeStatus ? [approverForStatus(c.pendingChangeStatus)] : [],
+    ),
+  );
+  const waitingForYou = pendingApprovers.has(actor.role);
+  const approvalNote =
+    pending === 0
+      ? 'Nothing is waiting'
+      : waitingForYou
+        ? 'Waiting for you'
+        : pendingApprovers.size === 1 && pendingApprovers.has('TAX_OPERATIONS')
+          ? `With ${ROLE_LABELS.TAX_OPERATIONS}`
+          : pendingApprovers.size === 1 && pendingApprovers.has('SUPERVISING_PRINCIPAL')
+            ? `With the ${ROLE_LABELS.SUPERVISING_PRINCIPAL}`
+            : 'Waiting for approval';
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -70,12 +86,7 @@ export function ClientsPage() {
               {
                 label: 'Address changes to approve',
                 value: pending,
-                note:
-                  pending === 0
-                    ? 'Nothing is waiting'
-                    : approver
-                      ? 'Waiting for you'
-                      : 'With the Supervising Principal',
+                note: approvalNote,
                 needsPerson: true,
               },
               {

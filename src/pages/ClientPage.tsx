@@ -189,7 +189,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so a ${latest ? approverLabel(latest) : 'reviewer'} must approve this change. The current address stays effective until then.`,
+          : 'The state changes, so a Supervising Principal must approve this change and then Tax Operations must approve. The current address stays effective until then.',
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -201,9 +201,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs Supervising Principal approval and then Tax Operations approval.'
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. This change waits for Supervising Principal approval and then Tax Operations approval before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (
@@ -251,21 +251,53 @@ function approverLabel(change: AddressChange): string {
 
 /**
  * The steps an address change goes through. A same-state change has no approval step.
- * The step waiting for a person is `current`.
+ * An out-of-state change needs Supervising Principal approval and then Tax
+ * Operations approval. The step waiting for a person is `current`.
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
+  const principalApproval = approvals.find((event) => event.role === 'SUPERVISING_PRINCIPAL');
+  const taxApproval = approvals.find((event) => event.role === 'TAX_OPERATIONS');
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
-    steps.push({
-      label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
-    });
+    if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
+      steps.push({
+        label: 'Supervising Principal approval',
+        caption: canApprove ? 'Needs you' : 'Waiting for approval',
+        state: 'current',
+      });
+      steps.push({
+        label: 'Tax Operations approval',
+        caption: 'After Supervising Principal approval',
+        state: 'upcoming',
+      });
+    } else if (change.status === 'PENDING_TAX_APPROVAL') {
+      steps.push({
+        label: 'Supervising Principal approval',
+        caption: principalApproval?.actor ?? approvals[0]?.actor ?? 'Approved',
+        state: 'done',
+      });
+      steps.push({
+        label: 'Tax Operations approval',
+        caption: canApprove ? 'Needs you' : 'Waiting for approval',
+        state: 'current',
+      });
+    } else {
+      steps.push({
+        label: 'Supervising Principal approval',
+        caption: principalApproval?.actor ?? approvals[0]?.actor ?? 'Approved',
+        state: 'done',
+      });
+      steps.push({
+        label: 'Tax Operations approval',
+        caption: taxApproval?.actor ?? approvals[approvals.length - 1]?.actor ?? 'Approved',
+        state: 'done',
+      });
+    }
   }
   steps.push({
     label: 'In effect',
@@ -303,7 +335,7 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+          ? 'Approved. The change is pending Tax Operations approval.'
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
@@ -370,7 +402,11 @@ function AddressChangeCard({
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="body-sm">
+                  {change.status === 'PENDING_PRINCIPAL_APPROVAL'
+                    ? 'The change will need Tax Operations approval after you approve.'
+                    : 'The new address takes effect as soon as you approve.'}
+                </p>
               </div>
               <button
                 className="btn btn-primary"

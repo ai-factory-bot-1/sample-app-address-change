@@ -4,12 +4,12 @@ A small wealth-management app for advisors and back-office staff. It is the **ta
 
 It has two parts:
 
-| Part                         | Who uses it                    | What it does today                                                                                                                                                                         |
-| ---------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Clients → address change** | Advisor, Supervising Principal | An advisor changes a client's mailing address. A same-state change is effective immediately. A move to another state flags two tax documents and waits for Supervising Principal approval. |
-| **Account opening**          | Advisor, Operations            | An advisor submits a new-account application. Operations approves it, the account opens and the applicant becomes a client.                                                                |
+| Part                         | Who uses it                                    | What it does today                                                                                                                                                                                                          |
+| ---------------------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Clients → address change** | Advisor, Supervising Principal, Tax Operations | An advisor changes a client's mailing address. A same-state change is effective immediately. A move to another state flags two tax documents and waits for Supervising Principal approval and then Tax Operations approval. |
+| **Account opening**          | Advisor, Operations                            | An advisor submits a new-account application. Operations approves it, the account opens and the applicant becomes a client.                                                                                                 |
 
-There is no login. Pick who you are acting as in the top bar (Advisor, Supervising Principal or Operations).
+There is no login. Pick who you are acting as in the top bar (Advisor, Supervising Principal, Operations or Tax Operations).
 
 The UI follows the Synpulse design system (`DESIGN.md` in the factory repo). Its tokens are in `src/styles/tokens.css`.
 
@@ -81,16 +81,16 @@ seed/db.json       Seed data
 
 All routes are under `/api`. POST bodies are JSON and include `actor: { name, role }`.
 
-| Method | Path                               | Does                                                                                       |
-| ------ | ---------------------------------- | ------------------------------------------------------------------------------------------ |
-| GET    | `/api/clients`                     | List clients, with `pendingChangeStatus` when a change awaits approval                     |
-| GET    | `/api/clients/:id`                 | One client and their address changes, newest first                                         |
-| POST   | `/api/clients/:id/address-changes` | Body `{ actor, proposedAddress }`. Advisor only                                            |
-| POST   | `/api/address-changes/:id/approve` | Body `{ actor }`. Supervising Principal only                                               |
-| GET    | `/api/applications`                | List applications, newest first                                                            |
-| GET    | `/api/applications/:id`            | One application                                                                            |
-| POST   | `/api/applications`                | Body `{ actor, applicant, accountType, investmentObjective, riskTolerance }`. Advisor only |
-| POST   | `/api/applications/:id/approve`    | Body `{ actor }`. Operations only. Opens the account and creates the client                |
+| Method | Path                               | Does                                                                                                       |
+| ------ | ---------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/clients`                     | List clients, with `pendingChangeStatus` when a change awaits approval                                     |
+| GET    | `/api/clients/:id`                 | One client and their address changes, newest first                                                         |
+| POST   | `/api/clients/:id/address-changes` | Body `{ actor, proposedAddress }`. Advisor only                                                            |
+| POST   | `/api/address-changes/:id/approve` | Body `{ actor }`. Supervising Principal approval first, then Tax Operations approval by a different person |
+| GET    | `/api/applications`                | List applications, newest first                                                                            |
+| GET    | `/api/applications/:id`            | One application                                                                                            |
+| POST   | `/api/applications`                | Body `{ actor, applicant, accountType, investmentObjective, riskTolerance }`. Advisor only                 |
+| POST   | `/api/applications/:id/approve`    | Body `{ actor }`. Operations only. Opens the account and creates the client                                |
 
 Errors are `{ error: { code, message, fields? } }` with status 400 (`VALIDATION`, with per-field messages), 403 (`FORBIDDEN`), 404 (`NOT_FOUND`) or 409 (`CONFLICT`).
 
@@ -98,7 +98,7 @@ Errors are `{ error: { code, message, fields? } }` with status 400 (`VALIDATION`
 
 Controls use visible labels, so tests can find them by label or role:
 
-- Top bar: `Acting as` (select: Advisor, Supervising Principal, Operations)
+- Top bar: `Acting as` (select: Advisor, Supervising Principal, Operations, Tax Operations)
 - Address form: `Street address`, `City`, `State`, `ZIP code`, button `Submit address change`
 - Current address: `data-testid="effective-address"`
 - Each address change is an `article` named `Address change AC-n`, with button `Approve address change`

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DomainError } from './errors.ts';
-import { requireRole } from './roles.ts';
+import { ROLE_LABELS, requireRole } from './roles.ts';
 import type { Actor, Address, AddressChange, AddressChangeStatus, Client, Role } from './types.ts';
 
 // prettier-ignore
@@ -11,7 +11,7 @@ export const US_STATES = [
   'WV', 'WI', 'WY',
 ] as const;
 
-/** Documents flagged for the Supervising Principal when a client moves to another state. */
+/** Documents flagged when a client moves to another state. Shown to each approver. */
 export const STATE_CHANGE_DOCUMENTS = [
   'State tax residency certification',
   'State withholding election form',
@@ -38,7 +38,13 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_APPROVAL: 'TAX_OPERATIONS',
 };
+
+/** The role that must approve a change in the given waiting status. */
+export function approverForStatus(status: AddressChangeStatus): Role | undefined {
+  return APPROVER_FOR_STATUS[status];
+}
 
 /** True while an address change still needs someone to approve it. */
 export function isPending(change: AddressChange): boolean {
@@ -75,8 +81,8 @@ export function changesState(current: Address, proposed: Address): boolean {
 /**
  * An advisor proposes a new mailing address for a client.
  * - Same state: the new address is effective immediately.
- * - Different state: the change waits for Supervising Principal approval, and the
- *   state tax documents are flagged for the reviewer.
+ * - Different state: the change waits for Supervising Principal approval and then
+ *   Tax Operations approval, and the state tax documents are flagged for the reviewers.
  */
 export function proposeAddressChange(
   client: Client,
@@ -149,14 +155,19 @@ export function proposeAddressChange(
           actor: 'System',
           role: 'SYSTEM',
           action: 'Sent for approval',
-          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval required.`,
+          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval and then Tax Operations approval required.`,
         },
       ],
     },
   };
 }
 
-/** The Supervising Principal approves a pending state change; the new address becomes effective. */
+/**
+ * Approves a pending state change. The Supervising Principal approval keeps the
+ * change pending for Tax Operations approval without making the address effective.
+ * The Tax Operations approval (by a different person, after the Supervising
+ * Principal approval) makes the new address effective.
+ */
 export function approveAddressChange(
   client: Client,
   change: AddressChange,
@@ -171,6 +182,29 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
+  if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
+    return {
+      client,
+      change: {
+        ...change,
+        status: 'PENDING_TAX_APPROVAL',
+        history: [
+          ...change.history,
+          {
+            at: now,
+            actor: actor.name,
+            role: actor.role,
+            action: 'Approved',
+            detail: `${ROLE_LABELS[actor.role]} approved the change.`,
+          },
+        ],
+      },
+    };
+  }
+  const firstApproval = change.history.find((event) => event.action === 'Approved');
+  if (firstApproval && firstApproval.actor === actor.name) {
+    throw new DomainError('FORBIDDEN', 'A different person must give the second approval.');
+  }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
     change: {
@@ -183,7 +217,7 @@ export function approveAddressChange(
           actor: actor.name,
           role: actor.role,
           action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
+          detail: `${ROLE_LABELS[actor.role]} approved the change.`,
         },
         {
           at: now,
