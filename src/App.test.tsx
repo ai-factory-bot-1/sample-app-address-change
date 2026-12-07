@@ -43,12 +43,51 @@ describe('client address change', () => {
     expect(
       await screen.findByText(/Tax Operations approval is still required/),
     ).toBeInTheDocument();
+    const steps = within(card).getByRole('list', { name: 'Progress' });
+    const principalStep = within(steps)
+      .getByText('Principal approval')
+      .closest('li') as HTMLElement;
+    expect(principalStep).toHaveClass('is-done');
+    expect(principalStep).toHaveTextContent('Approved by Priya Shah, Supervising Principal');
+    const taxStep = within(steps).getByText('Tax Operations approval').closest('li') as HTMLElement;
+    expect(taxStep).toHaveClass('is-current');
+    expect(taxStep).toHaveTextContent('Waiting for Tax Operations');
+
     await actAs('Tax Operations');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
     expect(await screen.findByText('Approved. The new address is effective.')).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent(
       '200 Park Avenue, New York, NY 10166',
     );
+    expect(within(steps).getByText('Tax Operations approval').closest('li')).toHaveTextContent(
+      'Approved by Taylor Brooks, Tax Operations',
+    );
+  });
+
+  it('keeps a same-state change immediate with no approval or flagged documents', async () => {
+    openApp('/clients/C-1001');
+    const user = userEvent.setup();
+    await screen.findByTestId('effective-address');
+
+    await user.type(screen.getByLabelText('Street address'), '1 State Street');
+    await user.type(screen.getByLabelText('City'), 'Trenton');
+    await user.selectOptions(screen.getByLabelText('State'), 'NJ');
+    await user.type(screen.getByLabelText('ZIP code'), '08608');
+    expect(
+      screen.getByText(/Stays in NJ\. This change takes effect as soon as you submit\./),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Submit address change' }));
+
+    expect(await screen.findByText('The new address is effective.')).toBeInTheDocument();
+    expect(screen.getByTestId('effective-address')).toHaveTextContent(
+      '1 State Street, Trenton, NJ 08608',
+    );
+    const card = screen.getByRole('article', { name: 'Address change AC-2' });
+    expect(within(card).getByText('Effective')).toBeInTheDocument();
+    expect(within(card).queryByText('Principal approval')).not.toBeInTheDocument();
+    expect(within(card).queryByText('Tax Operations approval')).not.toBeInTheDocument();
+    expect(within(card).getByText('No approval needed')).toBeInTheDocument();
+    expect(within(card).queryByText('Tax documents that may be affected')).not.toBeInTheDocument();
   });
 
   it('shows field errors from the server', async () => {

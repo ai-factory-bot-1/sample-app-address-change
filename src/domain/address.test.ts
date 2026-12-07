@@ -132,6 +132,17 @@ describe('approveAddressChange', () => {
       'Approved',
       'Address effective',
     ]);
+    expect(result.change.history.slice(0, 2)).toEqual(pending.change.history);
+    expect(result.change.history[2]).toMatchObject({
+      actor: principal.name,
+      role: 'SUPERVISING_PRINCIPAL',
+      at: now,
+    });
+    expect(result.change.history[3]).toMatchObject({
+      actor: taxOps.name,
+      role: 'TAX_OPERATIONS',
+      at: now,
+    });
   });
 
   it('only lets a Supervising Principal approve', () => {

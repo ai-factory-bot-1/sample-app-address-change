@@ -11,6 +11,7 @@ import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import { formatAddress } from '../domain/address.ts';
+import { ROLE_LABELS } from '../domain/roles.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -82,7 +83,7 @@ export function ClientsPage() {
                   pending === 0
                     ? 'Nothing is waiting'
                     : approver
-                      ? 'Waiting for you'
+                      ? `Waiting for you · ${ROLE_LABELS[actor.role]}`
                       : taxWaiting && !principalWaiting
                         ? 'With Tax Operations'
                         : 'With the Supervising Principal',
