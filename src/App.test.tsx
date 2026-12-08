@@ -31,13 +31,27 @@ describe('client address change', () => {
     await user.type(screen.getByLabelText('ZIP code'), '10166');
     await user.click(screen.getByRole('button', { name: 'Submit address change' }));
 
-    expect(await screen.findByText(/Supervising Principal must approve/)).toBeInTheDocument();
+    expect(await screen.findByText(/Supervising Principal must approve first/)).toBeInTheDocument();
     expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
     const card = screen.getByRole('article', { name: 'Address change AC-2' });
     expect(within(card).getByText('Awaiting approval')).toBeInTheDocument();
     expect(within(card).getByText('State tax residency certification')).toBeInTheDocument();
+    // Tax Operations cannot approve first, and sees no approve button yet.
+    await actAs('Tax Operations');
+    expect(within(card).queryByRole('button', { name: 'Approve address change' })).toBeNull();
 
     await actAs('Supervising Principal');
+    await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
+
+    // First approval is recorded without making the new address effective.
+    expect(await screen.findByText(/now waits for Tax Operations approval/)).toBeInTheDocument();
+    expect(screen.getByTestId('effective-address')).toHaveTextContent('Princeton, NJ 08542');
+    expect(within(card).getByText('Supervising Principal approval')).toBeInTheDocument();
+    expect(within(card).getByText('Tax Operations approval')).toBeInTheDocument();
+    // The Supervising Principal cannot give the second approval.
+    expect(within(card).queryByRole('button', { name: 'Approve address change' })).toBeNull();
+
+    await actAs('Tax Operations');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
 
     expect(await screen.findByText('Approved. The new address is effective.')).toBeInTheDocument();

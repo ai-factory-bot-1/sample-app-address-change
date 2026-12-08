@@ -29,6 +29,7 @@ const trenton = { line1: '1 State Street', city: 'Trenton', state: 'NJ', postalC
 const now = '2026-11-23T15:00:00.000Z';
 const advisor = DEMO_USERS.ADVISOR;
 const principal = DEMO_USERS.SUPERVISING_PRINCIPAL;
+const taxOperations = DEMO_USERS.TAX_OPERATIONS;
 
 describe('address validation', () => {
   it('accepts a US address and upper-cases the state', () => {
@@ -102,31 +103,92 @@ describe('approveAddressChange', () => {
     expect(canApproveAddressChange(pending.change, advisor)).toBe(false);
   });
 
-  it('makes the new address effective when the Supervising Principal approves', () => {
-    const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+  it('makes the new address effective only after Tax Operations approves second', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
+      actor: principal,
+      now,
+    });
+    expect(first.change.status).toBe('PENDING_TAX_OPERATIONS_APPROVAL');
+    expect(first.client.effectiveAddress).toEqual(client.effectiveAddress);
+    expect(approverRole(first.change)).toBe('TAX_OPERATIONS');
+    expect(canApproveAddressChange(first.change, taxOperations)).toBe(true);
+    expect(canApproveAddressChange(first.change, principal)).toBe(false);
+
+    const result = approveAddressChange(first.client, first.change, {
+      actor: taxOperations,
+      now,
+    });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
       'Approved',
+      'Sent for approval',
+      'Approved',
       'Address effective',
     ]);
+    expect(result.change.history[2]).toMatchObject({
+      actor: principal.name,
+      role: 'SUPERVISING_PRINCIPAL',
+      at: now,
+    });
+    expect(result.change.history[4]).toMatchObject({
+      actor: taxOperations.name,
+      role: 'TAX_OPERATIONS',
+      at: now,
+    });
+    // Earlier entries unchanged by the second approval.
+    expect(result.change.history.slice(0, 4)).toEqual(first.change.history);
   });
 
-  it('only lets a Supervising Principal approve', () => {
+  it('refuses Tax Operations approval before the Supervising Principal approval', () => {
+    expect(() =>
+      approveAddressChange(pending.client, pending.change, { actor: taxOperations, now }),
+    ).toThrow('You need the Supervising Principal role to approve an address change.');
+  });
+
+  it('refuses a second approval from the same person acting as Tax Operations', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
+      actor: principal,
+      now,
+    });
+    const samePerson = { name: principal.name, role: 'TAX_OPERATIONS' as const };
+    expect(canApproveAddressChange(first.change, samePerson)).toBe(false);
+    expect(() =>
+      approveAddressChange(first.client, first.change, { actor: samePerson, now }),
+    ).toThrow(/same person cannot give both approvals/);
+    expect(first.client.effectiveAddress).toEqual(client.effectiveAddress);
+  });
+
+  it('only lets a Supervising Principal approve first', () => {
     expect(() =>
       approveAddressChange(pending.client, pending.change, { actor: advisor, now }),
     ).toThrow('You need the Supervising Principal role to approve an address change.');
   });
 
-  it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
+  it('only lets Tax Operations approve second', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
       actor: principal,
       now,
     });
+    expect(() => approveAddressChange(first.client, first.change, { actor: advisor, now })).toThrow(
+      'You need the Tax Operations role to approve an address change.',
+    );
+    expect(first.client.effectiveAddress).toEqual(client.effectiveAddress);
+  });
+
+  it('refuses to approve a change twice', () => {
+    const first = approveAddressChange(pending.client, pending.change, {
+      actor: principal,
+      now,
+    });
+    const approved = approveAddressChange(first.client, first.change, {
+      actor: taxOperations,
+      now,
+    });
     expect(() =>
-      approveAddressChange(approved.client, approved.change, { actor: principal, now }),
+      approveAddressChange(approved.client, approved.change, { actor: taxOperations, now }),
     ).toThrow(/not waiting/);
   });
 });

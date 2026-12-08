@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DomainError } from './errors.ts';
-import { requireRole } from './roles.ts';
+import { requireRole, ROLE_LABELS } from './roles.ts';
 import type { Actor, Address, AddressChange, AddressChangeStatus, Client, Role } from './types.ts';
 
 // prettier-ignore
@@ -11,7 +11,7 @@ export const US_STATES = [
   'WV', 'WI', 'WY',
 ] as const;
 
-/** Documents flagged for the Supervising Principal when a client moves to another state. */
+/** Documents flagged for the approvers when a client moves to another state. */
 export const STATE_CHANGE_DOCUMENTS = [
   'State tax residency certification',
   'State withholding election form',
@@ -38,6 +38,7 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_OPERATIONS_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
@@ -45,14 +46,32 @@ export function isPending(change: AddressChange): boolean {
   return change.status !== 'EFFECTIVE';
 }
 
-/** The role that must approve this change next, or undefined when nothing is waiting. */
-export function approverRole(change: AddressChange): Role | undefined {
-  return APPROVER_FOR_STATUS[change.status];
+/** The role that must approve a change with this status, or undefined when nothing is waiting. */
+export function approverRoleForStatus(status: AddressChangeStatus): Role | undefined {
+  return APPROVER_FOR_STATUS[status];
 }
 
-/** True when `actor` is the one who can approve this change now. */
+/** The role that must approve this change next, or undefined when nothing is waiting. */
+export function approverRole(change: AddressChange): Role | undefined {
+  return approverRoleForStatus(change.status);
+}
+
+function samePerson(a: string, b: string): boolean {
+  const norm = (s: string) => s.trim().replace(/\s+/g, ' ').toUpperCase();
+  return norm(a) === norm(b);
+}
+
+/**
+ * True when `actor` is the one who can approve this change now. For the second approval,
+ * the person who gave the first approval cannot approve again, even in the other role.
+ */
 export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
-  return approverRole(change) === actor.role;
+  if (approverRole(change) !== actor.role) return false;
+  if (change.status === 'PENDING_TAX_OPERATIONS_APPROVAL') {
+    const first = change.history.find((event) => event.action === 'Approved');
+    if (first && samePerson(first.actor, actor.name)) return false;
+  }
+  return true;
 }
 
 /** True when two addresses are the same once case and spacing are ignored. */
@@ -75,8 +94,8 @@ export function changesState(current: Address, proposed: Address): boolean {
 /**
  * An advisor proposes a new mailing address for a client.
  * - Same state: the new address is effective immediately.
- * - Different state: the change waits for Supervising Principal approval, and the
- *   state tax documents are flagged for the reviewer.
+ * - Different state: the change waits for Supervising Principal approval first and
+ *   then Tax Operations approval, and the state tax documents are flagged.
  */
 export function proposeAddressChange(
   client: Client,
@@ -149,14 +168,19 @@ export function proposeAddressChange(
           actor: 'System',
           role: 'SYSTEM',
           action: 'Sent for approval',
-          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval required.`,
+          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval first, then Tax Operations approval required.`,
         },
       ],
     },
   };
 }
 
-/** The Supervising Principal approves a pending state change; the new address becomes effective. */
+/**
+ * Approves a pending state change at its current stage.
+ * The Supervising Principal approves first; the change then waits for Tax Operations.
+ * Only the Tax Operations approval makes the new address effective. The same person
+ * cannot give both approvals, even when acting in the Tax Operations role.
+ */
 export function approveAddressChange(
   client: Client,
   change: AddressChange,
@@ -171,6 +195,44 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
+  const firstApproval = change.history.find((event) => event.action === 'Approved');
+  if (
+    change.status === 'PENDING_TAX_OPERATIONS_APPROVAL' &&
+    firstApproval &&
+    samePerson(firstApproval.actor, actor.name)
+  ) {
+    throw new DomainError(
+      'FORBIDDEN',
+      'The same person cannot give both approvals for this address change.',
+    );
+  }
+  const approval = {
+    at: now,
+    actor: actor.name,
+    role: actor.role,
+    action: 'Approved',
+    detail: `${ROLE_LABELS[actor.role]} approved the change.`,
+  };
+  if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
+    return {
+      client,
+      change: {
+        ...change,
+        status: 'PENDING_TAX_OPERATIONS_APPROVAL',
+        history: [
+          ...change.history,
+          approval,
+          {
+            at: now,
+            actor: 'System',
+            role: 'SYSTEM',
+            action: 'Sent for approval',
+            detail: 'Supervising Principal approved. Tax Operations approval required.',
+          },
+        ],
+      },
+    };
+  }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
     change: {
@@ -178,13 +240,7 @@ export function approveAddressChange(
       status: 'EFFECTIVE',
       history: [
         ...change.history,
-        {
-          at: now,
-          actor: actor.name,
-          role: actor.role,
-          action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
-        },
+        approval,
         {
           at: now,
           actor: 'System',
