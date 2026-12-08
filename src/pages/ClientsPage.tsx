@@ -10,7 +10,8 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
+import { approverRoleForStatus, formatAddress } from '../domain/address.ts';
+import { ROLE_LABELS } from '../domain/roles.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -23,7 +24,23 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = actor.role === 'SUPERVISING_PRINCIPAL';
+  const pendingClients = clients.filter((c) => c.pendingChangeStatus);
+  const nextApproverRoles = (['SUPERVISING_PRINCIPAL', 'TAX_OPERATIONS'] as const).filter((role) =>
+    pendingClients.some(
+      (c) => c.pendingChangeStatus && approverRoleForStatus(c.pendingChangeStatus) === role,
+    ),
+  );
+  const waitingForYou = nextApproverRoles.some((role) => role === actor.role);
+  const nextApproverNote =
+    pending === 0
+      ? 'Nothing is waiting'
+      : waitingForYou
+        ? `Waiting for you (${nextApproverRoles.map((role) => ROLE_LABELS[role]).join(' and ')})`
+        : `With ${nextApproverRoles
+            .map((role) =>
+              role === 'TAX_OPERATIONS' ? ROLE_LABELS[role] : `the ${ROLE_LABELS[role]}`,
+            )
+            .join(' and ')}`;
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -70,12 +87,7 @@ export function ClientsPage() {
               {
                 label: 'Address changes to approve',
                 value: pending,
-                note:
-                  pending === 0
-                    ? 'Nothing is waiting'
-                    : approver
-                      ? 'Waiting for you'
-                      : 'With the Supervising Principal',
+                note: nextApproverNote,
                 needsPerson: true,
               },
               {

@@ -8,7 +8,7 @@ export interface Step {
   state: 'done' | 'current' | 'upcoming';
 }
 
-/** Where a record is in its approval flow, e.g. Requested → Principal approval → In effect. */
+/** Where a record is in its approval flow, e.g. Requested → Supervising Principal approval → Tax Operations approval → In effect. */
 export function Steps({ steps, label = 'Progress' }: { steps: Step[]; label?: string }) {
   return (
     <ol className="steps" aria-label={label}>
