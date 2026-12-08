@@ -12,7 +12,13 @@ import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import { formatAddress } from '../domain/address.ts';
 import { Link } from '../router.tsx';
+import type { AddressChangeStatus, Role } from '../domain/types.ts';
 import { useSession } from '../session.tsx';
+
+const APPROVER_BY_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
+  PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_APPROVAL: 'TAX_OPERATIONS',
+};
 
 const loadClients = () => api.listClients();
 
@@ -23,7 +29,9 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = actor.role === 'SUPERVISING_PRINCIPAL';
+  const approver = clients.some(
+    (c) => c.pendingChangeStatus && APPROVER_BY_STATUS[c.pendingChangeStatus] === actor.role,
+  );
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -75,7 +83,7 @@ export function ClientsPage() {
                     ? 'Nothing is waiting'
                     : approver
                       ? 'Waiting for you'
-                      : 'With the Supervising Principal',
+                      : 'With the approvers',
                 needsPerson: true,
               },
               {
