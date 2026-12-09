@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { api, ApiError } from '../api/client.ts';
 import type { ClientView } from '../api/contract.ts';
 import { useResource } from '../api/useResource.ts';
@@ -12,7 +12,7 @@ import { EmptyState, Locked, PageError, PageLoading } from '../components/PageSt
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Steps, type Step } from '../components/Steps.tsx';
 import { useToast } from '../components/Toast.tsx';
-import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
+import { ACCOUNT_TYPE_LABELS, emailSchema } from '../domain/accountOpening.ts';
 import {
   approverRole,
   canApproveAddressChange,
@@ -416,7 +416,20 @@ function EmailSection({
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
-  const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+  const validEmail = (value: string) => emailSchema.safeParse(value).success;
+  const errors = useMemo<FieldErrors>(() => {
+    const result: FieldErrors = {};
+    if (fieldError) result['email'] = fieldError;
+    return result;
+  }, [fieldError]);
+  const form = useFocusFirstError(errors);
+  const dialog = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (confirm) dialog.current?.focus();
+  }, [confirm]);
+  const onDialogKey = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Escape') setConfirm(undefined);
+  };
 
   const run = async (value: string | null) => {
     setBusy(true);
@@ -451,6 +464,7 @@ function EmailSection({
         ) : (
           <form
             noValidate
+            ref={form}
             onSubmit={(event) => {
               event.preventDefault();
               setError(undefined);
@@ -469,12 +483,22 @@ function EmailSection({
                 className="input"
                 type="email"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  setFieldError(undefined);
+                }}
                 {...describedBy('client-email', fieldError)}
               />
             </Field>
             {confirm === 'change' && (
-              <div className="approval-ask" role="alertdialog" aria-label="Confirm email change">
+              <div
+                className="approval-ask"
+                role="alertdialog"
+                aria-label="Confirm email change"
+                tabIndex={-1}
+                ref={dialog}
+                onKeyDown={onDialogKey}
+              >
                 <p className="approval-title">
                   Change email to {trimmed}? The change takes effect at once.
                 </p>
@@ -492,7 +516,14 @@ function EmailSection({
               </div>
             )}
             {confirm === 'remove' && (
-              <div className="approval-ask" role="alertdialog" aria-label="Confirm email removal">
+              <div
+                className="approval-ask"
+                role="alertdialog"
+                aria-label="Confirm email removal"
+                tabIndex={-1}
+                ref={dialog}
+                onKeyDown={onDialogKey}
+              >
                 <p className="approval-title">
                   Remove the email address? The client will be left with no email address.
                 </p>
@@ -530,8 +561,8 @@ function EmailSection({
           <p className="body-sm">No email changes yet.</p>
         ) : (
           <ol className="timeline">
-            {emailChanges.map((change, index) => (
-              <li key={index}>
+            {emailChanges.map((change) => (
+              <li key={change.changedAt}>
                 <div className="timeline-hd">
                   <b>{change.newValue ? 'Email changed' : 'Email removed'}</b>
                   <time className="meta" dateTime={change.changedAt}>

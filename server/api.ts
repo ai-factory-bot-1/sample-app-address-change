@@ -9,6 +9,7 @@ import type {
 } from '../src/api/contract.ts';
 import {
   approveApplication,
+  emailSchema,
   submitApplication,
   validateApplication,
 } from '../src/domain/accountOpening.ts';
@@ -37,7 +38,7 @@ const actorSchema = z.object({
 const proposeBodySchema = z.object({ actor: actorSchema, proposedAddress: addressSchema });
 const emailBodySchema = z.object({
   actor: actorSchema,
-  email: z.string().trim().pipe(z.email('Enter a valid email address')).nullable(),
+  email: emailSchema.nullable(),
 });
 const actorBodySchema = z.object({ actor: actorSchema });
 

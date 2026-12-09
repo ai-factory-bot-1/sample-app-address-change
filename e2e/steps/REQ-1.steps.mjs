@@ -36,14 +36,6 @@ async function enterEmail(ctx, value) {
   await ctx.page.locator('#client-email').fill(value);
 }
 
-async function currentEmailText(ctx) {
-  await openClient(ctx);
-  return await header(ctx)
-    .locator('div', { has: ctx.page.getByText('Email', { exact: true }) })
-    .last()
-    .innerText();
-}
-
 async function expectHeaderEmail(ctx, expected) {
   await openClient(ctx);
   const dd = header(ctx).locator('div:has(> dt:text-is("Email")) > dd');
@@ -51,9 +43,28 @@ async function expectHeaderEmail(ctx, expected) {
   ctx.assert(text === expected, `Expected profile email "${expected}", saw "${text}"`);
 }
 
+const FIRST = 'first.change@example.org';
 const NONE = 'No email address';
 
 export default [
+  {
+    patterns: ['a client has an email address on file and an Advisor has chosen to remove it'],
+    run: async (ctx) => {
+      await openClient(ctx);
+      await ctx.page.getByRole('button', { name: 'Remove email' }).click();
+    },
+  },
+  {
+    patterns: ['an Advisor opens the client page and the client list'],
+    run: async (ctx) => {
+      await setRole(ctx, 'ADVISOR');
+      await openClient(ctx);
+      st(ctx).pageText = await header(ctx).innerText();
+      await ctx.page.goto(ctx.baseUrl + '/clients');
+      await ctx.page.getByRole('link', { name: 'Jordan Lee' }).waitFor();
+      st(ctx).listRow = await ctx.page.locator('tr', { hasText: 'Jordan Lee' }).innerText();
+    },
+  },
   {
     patterns: ['a client has no email address on file'],
     run: async (ctx) => {
@@ -240,8 +251,7 @@ export default [
   {
     patterns: ['a client has more than one email change recorded'],
     run: async (ctx) => {
-      st(ctx).first = 'first.change@example.org';
-      await api(ctx, st(ctx).first);
+      await api(ctx, FIRST);
       await api(ctx, st(ctx).newEmail);
     },
   },
@@ -260,7 +270,7 @@ export default [
       const t1 = await items.nth(0).innerText();
       const t2 = await items.nth(1).innerText();
       ctx.assert(t1.includes(st(ctx).newEmail), `First record is not the newest: ${t1}`);
-      ctx.assert(t2.includes(st(ctx).first), `Second record is not the older one: ${t2}`);
+      ctx.assert(t2.includes(FIRST), `Second record is not the older one: ${t2}`);
       const d = await historySection(ctx)
         .locator('time[datetime]')
         .evaluateAll((els) => els.map((e) => e.getAttribute('datetime')));
@@ -290,13 +300,6 @@ export default [
       const text = await emailSection(ctx).innerText();
       ctx.assert(/only an advisor/i.test(text), `No Advisor-only note: ${text}`);
       ctx.assert(/switch/i.test(text) && /top bar/i.test(text), `No switch-role note: ${text}`);
-    },
-  },
-  {
-    patterns: ['a client has an email address on file and an Advisor has chosen to remove it'],
-    run: async (ctx) => {
-      await openClient(ctx);
-      await ctx.page.getByRole('button', { name: 'Remove email' }).click();
     },
   },
   {
@@ -387,17 +390,6 @@ export default [
     },
   },
   {
-    patterns: ['an Advisor opens the client page and the client list'],
-    run: async (ctx) => {
-      await setRole(ctx, 'ADVISOR');
-      await openClient(ctx);
-      st(ctx).pageText = await header(ctx).innerText();
-      await ctx.page.goto(ctx.baseUrl + '/clients');
-      await ctx.page.getByRole('link', { name: 'Jordan Lee' }).waitFor();
-      st(ctx).listRow = await ctx.page.locator('tr', { hasText: 'Jordan Lee' }).innerText();
-    },
-  },
-  {
     patterns: ['the client page shows that the client has no email address'],
     run: async (ctx) => {
       await expectHeaderEmail(ctx, NONE);
@@ -414,8 +406,6 @@ export default [
     run: async (ctx) => {
       ctx.assert(!st(ctx).listRow.includes(SEED_EMAIL), 'List still shows the old address');
       ctx.assert(!st(ctx).pageText.includes(SEED_EMAIL), 'Page still shows the old address');
-      const dd = header(ctx).locator('div:has(> dt:text-is("Email")) > dd');
-      ctx.assert((await dd.count()) === 0 || true, '');
     },
   },
   {
