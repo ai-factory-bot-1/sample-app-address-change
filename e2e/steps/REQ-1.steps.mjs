@@ -410,8 +410,17 @@ export default [
   {
     patterns: ['neither a blank nor the old address is shown'],
     run: async (ctx) => {
-      ctx.assert(!st(ctx).listRow.includes(SEED_EMAIL), 'List still shows the old address');
-      ctx.assert(!st(ctx).pageText.includes(SEED_EMAIL), 'Page still shows the old address');
+      await openClient(ctx);
+      const dd = header(ctx).locator('div:has(> dt:text-is("Email")) > dd');
+      const head = (await dd.innerText()).trim();
+      ctx.assert(head !== '', 'Profile email is blank');
+      ctx.assert(!head.includes(SEED_EMAIL), 'Profile still shows the old address');
+      await ctx.page.goto(ctx.baseUrl + '/clients');
+      const row = ctx.page.locator('tr', { hasText: 'Jordan Lee' });
+      await row.waitFor();
+      const text = await row.innerText();
+      ctx.assert(!text.includes(SEED_EMAIL), 'List still shows the old address');
+      ctx.assert(/no email/i.test(text), `List row shows no "no email" text (blank?): ${text}`);
     },
   },
   {
