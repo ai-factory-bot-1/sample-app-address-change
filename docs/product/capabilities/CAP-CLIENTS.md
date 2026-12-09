@@ -1,21 +1,24 @@
 ---
 id: CAP-CLIENTS
 title: Client list and profile
-description: Users browse clients, filter them, and see which have an address change waiting for approval. A client page shows the profile, the current mailing address and the history of address changes.
+description: Users browse and filter clients and see which have an address change waiting for approval. A client page shows the profile, current mailing address, email address and histories of address and email changes.
 sources:
   - server/api.ts
   - src/api/client.ts
   - src/api/contract.ts
   - src/api/useResource.ts
   - src/components/Avatar.tsx
+  - src/components/Field.tsx
   - src/components/ListToolbar.tsx
   - src/components/Notice.tsx
   - src/components/PageState.tsx
   - src/components/StatusBadge.tsx
   - src/components/Summary.tsx
+  - src/components/Toast.tsx
   - src/components/openRow.ts
   - src/domain/accountOpening.ts
   - src/domain/address.ts
+  - src/domain/roles.ts
   - src/domain/types.ts
   - src/format.ts
   - src/pages/ClientPage.tsx
@@ -83,15 +86,15 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B03
-    description: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
+    description: The client list is a table with the client name and current email, client ID, account number and account type, mailing address, and the status of the open address change.
     criteria:
       - given: Clients are loaded
         when: The table renders
-        then: Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron.
-      - given: A client has a pending change
+        then: Each row shows an avatar with initials, the name as a link, the current email or 'No email address', the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron.
+      - given: A client has a pending address change
         when: The row renders
         then: The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge.
-      - given: A client has no pending change
+      - given: A client has no pending address change
         when: The row renders
         then: The Address change column shows 'None open'.
     evidence:
@@ -204,11 +207,11 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-CLIENTS-B07
-    description: The system returns one client with their address changes, newest first, through the API, and answers 404 when the client does not exist.
+    description: The system returns one client with their address and email changes, newest first, through the API, and answers 404 when the client does not exist.
     criteria:
       - given: A client exists
         when: A caller requests GET /api/clients/{id}
-        then: The response is 200 with client and addressChanges, newest first.
+        then: The response is 200 with client, addressChanges and emailChanges, with each change list newest first.
       - given: No client has the ID
         when: A caller requests GET /api/clients/C-9999
         then: The response is 404 with error code NOT_FOUND.
@@ -239,11 +242,11 @@ behaviors:
           name: submits an application and opens the account on Operations approval
     provenance: inferred
   - id: CAP-CLIENTS-B08
-    description: The client page shows a profile header with the avatar, name, client ID, account number, account type, email and the date the client was opened ('Client since').
+    description: The client page shows a profile header with the avatar, name, client ID, account number, account type, current email and the date the client was opened ('Client since').
     criteria:
       - given: A client loads
         when: The page renders
-        then: The header shows the avatar, the name as the page heading, and Client ID, Account, Account type label, Email and Client since.
+        then: The header shows the avatar, the name as the page heading, and Client ID, Account, Account type label, Email and Client since. Email shows the current address or 'No email address'.
       - given: A client has an openedAt timestamp
         when: The page renders
         then: "'Client since' shows it as a medium date in the viewer's time zone."
@@ -375,15 +378,174 @@ behaviors:
             - Notice
       tests: []
     provenance: inferred
+  - id: CAP-CLIENTS-B12
+    description: An Advisor can set a client's email address after validating and confirming it.
+    criteria:
+      - given: The user acts as Advisor and the client has an email address or no email address
+        when: The user enters a valid address and selects 'Change email'
+        then: A confirmation states the trimmed address that will become the client's email and says the change takes effect at once.
+      - given: The Advisor enters an invalid email value
+        when: The user selects 'Change email'
+        then: "'Enter a valid email address' appears next to the field and no change is saved."
+      - given: The confirmation is open
+        when: The Advisor selects 'Cancel' or presses Escape
+        then: The confirmation closes without saving.
+      - given: The confirmation is open
+        when: The Advisor selects 'Confirm email change' and the request succeeds
+        then: The current email changes immediately, without an approval step or a message to the client. The page shows the toast 'Email updated' and the notice 'The new email address is effective.'
+      - given: The submitted address equals the current address
+        when: The server handles the confirmed change
+        then: It returns a validation error for email, 'Enter a different email address.', and saves no change.
+    evidence:
+      code:
+        - path: src/pages/ClientPage.tsx
+          symbols:
+            - ClientPage
+            - EmailSection
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - emailSchema
+        - path: src/components/Field.tsx
+          symbols:
+            - Field
+            - describedBy
+            - useFocusFirstError
+        - path: src/api/client.ts
+          symbols:
+            - api
+            - ApiError
+        - path: server/api.ts
+          symbols:
+            - createApi
+            - emailBodySchema
+            - clientView
+        - path: src/components/Toast.tsx
+          symbols:
+            - useToast
+      tests:
+        - path: server/api.test.ts
+          name: changes, records and removes an email; only Advisors may
+    provenance: inferred
+  - id: CAP-CLIENTS-B13
+    description: An Advisor can confirm removal of a client's email address and add another address later.
+    criteria:
+      - given: The user acts as Advisor and the client has an email address
+        when: The user selects 'Remove email'
+        then: A confirmation says the client will be left with no email address.
+      - given: The removal confirmation is open
+        when: The Advisor selects 'Confirm email removal' and the request succeeds
+        then: The address is removed immediately without an approval step or a message to the client. The page shows 'No email address', the toast 'Email removed' and the notice 'The email address was removed.'
+      - given: A client's email has been removed
+        when: The client list is loaded
+        then: The client's row shows 'No email address', not the removed address.
+      - given: The client has no email address
+        when: An Advisor enters and confirms a valid new address
+        then: The new address becomes the client's current email.
+      - given: The client has no email address
+        when: An Advisor requests removal through the API
+        then: The request returns a validation error for email, 'The client has no email address.', and saves no change.
+    evidence:
+      code:
+        - path: src/pages/ClientPage.tsx
+          symbols:
+            - ClientPage
+            - EmailSection
+        - path: src/pages/ClientsPage.tsx
+          symbols:
+            - ClientsPage
+        - path: server/api.ts
+          symbols:
+            - createApi
+            - clientView
+        - path: src/api/client.ts
+          symbols:
+            - api
+        - path: src/components/Toast.tsx
+          symbols:
+            - useToast
+      tests:
+        - path: server/api.test.ts
+          name: changes, records and removes an email; only Advisors may
+    provenance: inferred
+  - id: CAP-CLIENTS-B14
+    description: The system restricts email changes and removals to the Advisor role.
+    criteria:
+      - given: The acting role is not Advisor
+        when: The client page renders
+        then: The email form is replaced by 'Only an Advisor can change a client's email. Switch to Advisor in the top bar.'
+      - given: A caller with a valid non-Advisor actor requests an email change or removal
+        when: The server handles the request
+        then: It returns 403 before validating the email and saves no change.
+    evidence:
+      code:
+        - path: src/pages/ClientPage.tsx
+          symbols:
+            - EmailSection
+        - path: src/components/PageState.tsx
+          symbols:
+            - Locked
+        - path: server/api.ts
+          symbols:
+            - createApi
+            - readActor
+            - emailBodySchema
+        - path: src/domain/roles.ts
+          symbols:
+            - requireRole
+      tests:
+        - path: server/api.test.ts
+          name: changes, records and removes an email; only Advisors may
+    provenance: inferred
+  - id: CAP-CLIENTS-B15
+    description: The client page shows an append-only history of email changes and removals, newest first.
+    criteria:
+      - given: An email change or removal succeeds
+        when: The history is recorded
+        then: A record contains the client, actor name and role, time, old value and new value. An empty value represents no email address.
+      - given: A client has email history
+        when: The client page renders
+        then: The Email history section shows records newest first, labelled 'Email changed' or 'Email removed', with time, old and new values, actor and role. Empty values display as 'No email address'.
+      - given: A client has no email changes
+        when: The client page renders
+        then: The Email history section shows 'No email changes yet.'
+      - given: An email history record exists
+        when: A user uses the app's email actions
+        then: There is no action to edit or remove that record.
+    evidence:
+      code:
+        - path: server/api.ts
+          symbols:
+            - createApi
+            - clientView
+        - path: src/domain/types.ts
+          symbols:
+            - EmailChange
+            - Db
+        - path: src/api/contract.ts
+          symbols:
+            - ClientView
+        - path: src/pages/ClientPage.tsx
+          symbols:
+            - EmailSection
+        - path: src/domain/roles.ts
+          symbols:
+            - ROLE_LABELS
+        - path: src/format.ts
+          symbols:
+            - formatDateTime
+      tests:
+        - path: server/api.test.ts
+          name: changes, records and removes an email; only Advisors may
+    provenance: inferred
 ---
 
 # Client list and profile
 
-Users browse clients, filter them, and see which have an address change waiting for approval. A client page shows the profile, the current mailing address and the history of address changes.
+Users browse and filter clients and see which have an address change waiting for approval. A client page shows the profile, current mailing address, email address and histories of address and email changes.
 
 ## Purpose
 
-Advisors, Supervising Principals and Operations use it to find a client and see their current mailing address. It also shows which clients have an address change waiting for approval and how each past change went.
+Advisors, Supervising Principals and Operations use it to find clients and see their current contact details and change histories. Advisors can set or remove a client's email address.
 
 ## Behaviors
 
@@ -408,11 +570,11 @@ Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Summary.tsx` 
 
 Tests: none yet
 
-### CAP-CLIENTS-B03: The client list is a table with the client name and email, client ID, account number and account type, mailing address, and the status of the open address change.
+### CAP-CLIENTS-B03: The client list is a table with the client name and current email, client ID, account number and account type, mailing address, and the status of the open address change.
 
-- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, the email, the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron..
-- **Given** A client has a pending change, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge..
-- **Given** A client has no pending change, **when** The row renders, **then** The Address change column shows 'None open'..
+- **Given** Clients are loaded, **when** The table renders, **then** Each row shows an avatar with initials, the name as a link, the current email or 'No email address', the client ID, the account number with the account type label, street and 'city, state ZIP', and a chevron..
+- **Given** A client has a pending address change, **when** The row renders, **then** The row is marked as needing a person and the Address change column shows an 'Awaiting approval' badge..
+- **Given** A client has no pending address change, **when** The row renders, **then** The Address change column shows 'None open'..
 
 Code: `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/components/Avatar.tsx` (`Avatar`), `src/components/StatusBadge.tsx` (`StatusBadge`, `BADGES`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
 
@@ -451,9 +613,9 @@ Code: `src/components/openRow.ts` (`openRow`, `INTERACTIVE`), `src/pages/Clients
 
 Tests: none yet
 
-### CAP-CLIENTS-B07: The system returns one client with their address changes, newest first, through the API, and answers 404 when the client does not exist.
+### CAP-CLIENTS-B07: The system returns one client with their address and email changes, newest first, through the API, and answers 404 when the client does not exist.
 
-- **Given** A client exists, **when** A caller requests GET /api/clients/{id}, **then** The response is 200 with client and addressChanges, newest first..
+- **Given** A client exists, **when** A caller requests GET /api/clients/{id}, **then** The response is 200 with client, addressChanges and emailChanges, with each change list newest first..
 - **Given** No client has the ID, **when** A caller requests GET /api/clients/C-9999, **then** The response is 404 with error code NOT_FOUND..
 - **Given** A client was just created by approving an application, **when** A caller requests GET /api/clients/C-1005, **then** The response is 200..
 
@@ -461,9 +623,9 @@ Code: `server/api.ts` (`createApi`, `clientView`, `STATUS`), `src/api/contract.t
 
 Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `server/api.test.ts`: "submits an application and opens the account on Operations approval"
 
-### CAP-CLIENTS-B08: The client page shows a profile header with the avatar, name, client ID, account number, account type, email and the date the client was opened ('Client since').
+### CAP-CLIENTS-B08: The client page shows a profile header with the avatar, name, client ID, account number, account type, current email and the date the client was opened ('Client since').
 
-- **Given** A client loads, **when** The page renders, **then** The header shows the avatar, the name as the page heading, and Client ID, Account, Account type label, Email and Client since..
+- **Given** A client loads, **when** The page renders, **then** The header shows the avatar, the name as the page heading, and Client ID, Account, Account type label, Email and Client since. Email shows the current address or 'No email address'..
 - **Given** A client has an openedAt timestamp, **when** The page renders, **then** 'Client since' shows it as a medium date in the viewer's time zone..
 - **Given** The path is /clients/{id}, **when** The page renders, **then** A breadcrumb links back to Clients..
 
@@ -503,11 +665,60 @@ Code: `src/pages/ClientPage.tsx` (`ClientPage`), `src/components/PageState.tsx` 
 
 Tests: none yet
 
+### CAP-CLIENTS-B12: An Advisor can set a client's email address after validating and confirming it.
+
+- **Given** The user acts as Advisor and the client has an email address or no email address, **when** The user enters a valid address and selects 'Change email', **then** A confirmation states the trimmed address that will become the client's email and says the change takes effect at once..
+- **Given** The Advisor enters an invalid email value, **when** The user selects 'Change email', **then** 'Enter a valid email address' appears next to the field and no change is saved..
+- **Given** The confirmation is open, **when** The Advisor selects 'Cancel' or presses Escape, **then** The confirmation closes without saving..
+- **Given** The confirmation is open, **when** The Advisor selects 'Confirm email change' and the request succeeds, **then** The current email changes immediately, without an approval step or a message to the client. The page shows the toast 'Email updated' and the notice 'The new email address is effective.'.
+- **Given** The submitted address equals the current address, **when** The server handles the confirmed change, **then** It returns a validation error for email, 'Enter a different email address.', and saves no change..
+
+Code: `src/pages/ClientPage.tsx` (`ClientPage`, `EmailSection`), `src/domain/accountOpening.ts` (`emailSchema`), `src/components/Field.tsx` (`Field`, `describedBy`, `useFocusFirstError`), `src/api/client.ts` (`api`, `ApiError`), `server/api.ts` (`createApi`, `emailBodySchema`, `clientView`), `src/components/Toast.tsx` (`useToast`)
+
+Tests: `server/api.test.ts`: "changes, records and removes an email; only Advisors may"
+
+### CAP-CLIENTS-B13: An Advisor can confirm removal of a client's email address and add another address later.
+
+- **Given** The user acts as Advisor and the client has an email address, **when** The user selects 'Remove email', **then** A confirmation says the client will be left with no email address..
+- **Given** The removal confirmation is open, **when** The Advisor selects 'Confirm email removal' and the request succeeds, **then** The address is removed immediately without an approval step or a message to the client. The page shows 'No email address', the toast 'Email removed' and the notice 'The email address was removed.'.
+- **Given** A client's email has been removed, **when** The client list is loaded, **then** The client's row shows 'No email address', not the removed address..
+- **Given** The client has no email address, **when** An Advisor enters and confirms a valid new address, **then** The new address becomes the client's current email..
+- **Given** The client has no email address, **when** An Advisor requests removal through the API, **then** The request returns a validation error for email, 'The client has no email address.', and saves no change..
+
+Code: `src/pages/ClientPage.tsx` (`ClientPage`, `EmailSection`), `src/pages/ClientsPage.tsx` (`ClientsPage`), `server/api.ts` (`createApi`, `clientView`), `src/api/client.ts` (`api`), `src/components/Toast.tsx` (`useToast`)
+
+Tests: `server/api.test.ts`: "changes, records and removes an email; only Advisors may"
+
+### CAP-CLIENTS-B14: The system restricts email changes and removals to the Advisor role.
+
+- **Given** The acting role is not Advisor, **when** The client page renders, **then** The email form is replaced by 'Only an Advisor can change a client's email. Switch to Advisor in the top bar.'.
+- **Given** A caller with a valid non-Advisor actor requests an email change or removal, **when** The server handles the request, **then** It returns 403 before validating the email and saves no change..
+
+Code: `src/pages/ClientPage.tsx` (`EmailSection`), `src/components/PageState.tsx` (`Locked`), `server/api.ts` (`createApi`, `readActor`, `emailBodySchema`), `src/domain/roles.ts` (`requireRole`)
+
+Tests: `server/api.test.ts`: "changes, records and removes an email; only Advisors may"
+
+### CAP-CLIENTS-B15: The client page shows an append-only history of email changes and removals, newest first.
+
+- **Given** An email change or removal succeeds, **when** The history is recorded, **then** A record contains the client, actor name and role, time, old value and new value. An empty value represents no email address..
+- **Given** A client has email history, **when** The client page renders, **then** The Email history section shows records newest first, labelled 'Email changed' or 'Email removed', with time, old and new values, actor and role. Empty values display as 'No email address'..
+- **Given** A client has no email changes, **when** The client page renders, **then** The Email history section shows 'No email changes yet.'.
+- **Given** An email history record exists, **when** A user uses the app's email actions, **then** There is no action to edit or remove that record..
+
+Code: `server/api.ts` (`createApi`, `clientView`), `src/domain/types.ts` (`EmailChange`, `Db`), `src/api/contract.ts` (`ClientView`), `src/pages/ClientPage.tsx` (`EmailSection`), `src/domain/roles.ts` (`ROLE_LABELS`), `src/format.ts` (`formatDateTime`)
+
+Tests: `server/api.test.ts`: "changes, records and removes an email; only Advisors may"
+
 ## Business rules
 
 - A client counts as having a waiting change when it has an address change whose status is not EFFECTIVE (isPending). Today that status is PENDING_PRINCIPAL_APPROVAL.
 - pendingChangeStatus is added to the list only for clients with a pending change.
-- Address changes in a client view are returned newest first.
+- Address and email changes in a client view are returned newest first.
+- Only an Advisor can set or remove a client's email address. The server checks the role before validating the email.
+- An email must pass emailSchema. The client page trims the entered value before validation and submission.
+- An email equal to the current value is rejected. Removing an email when none is on file is also rejected.
+- An email change or removal takes effect immediately. The app sends no message to the client and has no approval step for it.
+- Each successful email change appends a record of the actor, time, old value and new value. An empty string represents no email address.
 - List filtering is client-side. Every word typed must appear in the row's text, ignoring case.
 - The 'No open changes' count is the number of clients minus the number with a pending change.
 - The 'In N states' note counts distinct states across the clients' effective addresses.
@@ -522,7 +733,7 @@ Tests: none yet
 2. The page loads the list and shows the summary strip and the table.
 3. The user types a search or turns on 'To approve' to narrow the rows.
 4. The user clicks the name or the row.
-5. The client page loads the client and their address changes.
+5. The client page loads the client and their address and email changes.
 
 ### Read a client's address history
 
@@ -531,16 +742,27 @@ Tests: none yet
 3. If a change is waiting, a note says the address stays in effect until approval.
 4. The user reads the change cards, newest first, for status, steps, addresses, flagged documents and history.
 
+### Set or remove a client's email
+
+1. An Advisor opens the client page.
+2. To set an email, the Advisor enters an address and selects 'Change email'. To remove the current address, the Advisor selects 'Remove email'.
+3. The page validates an entered address and shows a confirmation describing the change or removal.
+4. The Advisor confirms. The server checks the role and value, updates the client and appends an email history record.
+5. The page shows the current email or 'No email address', a success notice and the updated history.
+
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/api/clients` | Lists clients. Each carries pendingChangeStatus when an address change awaits approval. |
-| GET | `/api/clients/:id` | Returns one client and their address changes, newest first. Answers 404 NOT_FOUND for an unknown ID. |
+| GET | `/api/clients/:id` | Returns one client and their address and email changes, each newest first. Answers 404 NOT_FOUND for an unknown ID. |
+| POST | `/api/clients/:id/email` | Body { actor, email }, where email is a valid address or null for removal. Advisor only. Returns 200 with the updated client view, or 400, 403 or 404. |
 
 ## Security
 
 - There is no login. The acting role is chosen in the top bar, and the two read routes do not check a role, so anyone who can reach the server can read all clients.
+- The email write route checks for the Advisor role, but trusts the actor name and role supplied in the request body.
+- The confirmation is enforced by the client page, not by the email API.
 - Client IDs in the path are matched with [\w-]+ and URL-encoded by the browser client.
 - Responses from the API plugin are sent with cache-control no-store.
 - Unexpected server errors return a generic 500 message and are not shown to the user in detail.
@@ -553,6 +775,8 @@ Tests: none yet
 - The History component keys events by array index. This is fine because history is append-only.
 - TODO-VERIFY: the seed data (seed/db.json) is not in the files given, so the exact seed clients and their states could not be checked.
 - The client page also holds the address-change form and the approval button. They belong to CAP-ADDRESS and are not described here.
+- The email API does not require proof of confirmation; a caller can submit a change directly.
+- TODO-VERIFY: UI and end-to-end test coverage for email confirmation, history and the no-email display.
 
 ## Sources
 
@@ -561,14 +785,17 @@ Tests: none yet
 - `src/api/contract.ts`
 - `src/api/useResource.ts`
 - `src/components/Avatar.tsx`
+- `src/components/Field.tsx`
 - `src/components/ListToolbar.tsx`
 - `src/components/Notice.tsx`
 - `src/components/PageState.tsx`
 - `src/components/StatusBadge.tsx`
 - `src/components/Summary.tsx`
+- `src/components/Toast.tsx`
 - `src/components/openRow.ts`
 - `src/domain/accountOpening.ts`
 - `src/domain/address.ts`
+- `src/domain/roles.ts`
 - `src/domain/types.ts`
 - `src/format.ts`
 - `src/pages/ClientPage.tsx`

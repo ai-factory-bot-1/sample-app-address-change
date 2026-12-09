@@ -751,7 +751,7 @@ Tests: `server/api.test.ts`: "returns 404 for an unknown client"; `server/api.te
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/clients/:id` | Returns { client, addressChanges } with the changes newest first. Returns 404 if the client does not exist. |
+| GET | `/api/clients/:id` | Returns { client, addressChanges, emailChanges }, with each change list newest first. Returns 404 if the client does not exist. |
 | POST | `/api/clients/:id/address-changes` | Body { actor, proposedAddress }. Advisor only. Returns 201 with the updated client view. Errors are 400, 403, 404 or 409. |
 | POST | `/api/address-changes/:id/approve` | Body { actor }. Supervising Principal only. Returns 200 with the updated client view. Errors are 403, 404 or 409. |
 

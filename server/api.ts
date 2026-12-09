@@ -9,6 +9,7 @@ import type {
 } from '../src/api/contract.ts';
 import {
   approveApplication,
+  emailSchema,
   submitApplication,
   validateApplication,
 } from '../src/domain/accountOpening.ts';
@@ -35,6 +36,10 @@ const actorSchema = z.object({
 });
 
 const proposeBodySchema = z.object({ actor: actorSchema, proposedAddress: addressSchema });
+const emailBodySchema = z.object({
+  actor: actorSchema,
+  email: emailSchema.nullable(),
+});
 const actorBodySchema = z.object({ actor: actorSchema });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -82,7 +87,8 @@ function clientView(db: Db, clientId: string): ClientView {
   const client = db.clients.find((c) => c.id === clientId);
   if (!client) throw new DomainError('NOT_FOUND', 'Client not found.');
   const addressChanges = db.addressChanges.filter((c) => c.clientId === clientId).reverse();
-  return { client, addressChanges };
+  const emailChanges = (db.emailChanges ?? []).filter((c) => c.clientId === clientId).reverse();
+  return { client, addressChanges, emailChanges };
 }
 
 const pad = (n: number) => String(n);
@@ -149,6 +155,40 @@ export function createApi(store: JsonStore, clock: () => Date = () => new Date()
           return clientView(db, client.id);
         });
         return { status: 201, body: view };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/api\/clients\/([\w-]+)\/email$/,
+      run: async ([clientIdParam], raw) => {
+        const clientId = clientIdParam!;
+        const actor = readActor(raw);
+        requireRole(actor, 'ADVISOR', "change a client's email");
+        const { email } = parse(emailBodySchema, raw);
+        const view = await store.mutate((db) => {
+          const client = db.clients.find((c) => c.id === clientId);
+          if (!client) throw new DomainError('NOT_FOUND', 'Client not found.');
+          const newValue = email ?? '';
+          if (newValue === client.email) {
+            throw new DomainError('VALIDATION', 'Check the highlighted fields.', {
+              email:
+                email === null
+                  ? 'The client has no email address.'
+                  : 'Enter a different email address.',
+            });
+          }
+          (db.emailChanges ??= []).push({
+            clientId,
+            changedBy: actor.name,
+            role: actor.role,
+            changedAt: clock().toISOString(),
+            oldValue: client.email,
+            newValue,
+          });
+          client.email = newValue;
+          return clientView(db, clientId);
+        });
+        return { status: 200, body: view };
       },
     },
     {
