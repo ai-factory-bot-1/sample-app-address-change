@@ -1,4 +1,10 @@
-import type { AccountApplicationDraft, Actor, Address, FieldErrors } from '../domain/types.ts';
+import type {
+  AccountApplicationDraft,
+  Actor,
+  Address,
+  FieldErrors,
+  PreferredContact,
+} from '../domain/types.ts';
 import type {
   ApiErrorBody,
   ApplicationResponse,
@@ -47,6 +53,18 @@ export const api = {
     request<ClientView>(`/api/clients/${id(clientId)}/address-changes`, { actor, proposedAddress }),
   approveAddressChange: (changeId: string, actor: Actor) =>
     request<ClientView>(`/api/address-changes/${id(changeId)}/approve`, { actor }),
+
+  changePhone: (clientId: string, actor: Actor, phone: string) =>
+    request<ClientView>(`/api/clients/${id(clientId)}/phone`, { actor, phone }),
+  removePhone: (clientId: string, actor: Actor) =>
+    request<ClientView>(`/api/clients/${id(clientId)}/phone/remove`, { actor }),
+  changePreferredContact: (clientId: string, actor: Actor, preferredContact: PreferredContact) =>
+    request<ClientView>(`/api/clients/${id(clientId)}/preferred-contact`, {
+      actor,
+      preferredContact,
+    }),
+  addNote: (clientId: string, actor: Actor, text: string) =>
+    request<ClientView>(`/api/clients/${id(clientId)}/notes`, { actor, text }),
 
   listApplications: () => request<ApplicationsResponse>('/api/applications'),
   getApplication: (applicationId: string) =>

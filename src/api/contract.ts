@@ -4,6 +4,7 @@ import type {
   AddressChange,
   AddressChangeStatus,
   Client,
+  ContactEvent,
   FieldErrors,
 } from '../domain/types.ts';
 
@@ -20,6 +21,8 @@ export interface ClientsResponse {
 export interface ClientView {
   client: Client;
   addressChanges: AddressChange[];
+  /** Contact details history, newest first. */
+  contactEvents: ContactEvent[];
 }
 
 export interface ApplicationsResponse {

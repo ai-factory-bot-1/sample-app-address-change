@@ -18,9 +18,18 @@ import {
   isPending,
   proposeAddressChange,
 } from '../src/domain/address.ts';
+import {
+  addNote,
+  changePhone,
+  changePreferred,
+  noteSchema,
+  phoneChangeSchema,
+  preferredContactSchema,
+  removePhone,
+} from '../src/domain/contact.ts';
 import { DomainError } from '../src/domain/errors.ts';
 import { requireRole, ROLE_LABELS } from '../src/domain/roles.ts';
-import type { Actor, Db, Role } from '../src/domain/types.ts';
+import type { Actor, Client, ContactEvent, Db, Role } from '../src/domain/types.ts';
 import { toFieldErrors } from '../src/domain/validation.ts';
 import type { JsonStore } from './store.ts';
 
@@ -82,7 +91,8 @@ function clientView(db: Db, clientId: string): ClientView {
   const client = db.clients.find((c) => c.id === clientId);
   if (!client) throw new DomainError('NOT_FOUND', 'Client not found.');
   const addressChanges = db.addressChanges.filter((c) => c.clientId === clientId).reverse();
-  return { client, addressChanges };
+  const contactEvents = (db.contactEvents ?? []).filter((e) => e.clientId === clientId).reverse();
+  return { client, addressChanges, contactEvents };
 }
 
 const pad = (n: number) => String(n);
@@ -92,6 +102,25 @@ const pad = (n: number) => String(n);
  * server/apiPlugin.ts mounts it on the Vite dev and preview servers.
  */
 export function createApi(store: JsonStore, clock: () => Date = () => new Date()) {
+  const contactMutation = (
+    clientId: string,
+    apply: (
+      client: Client,
+      ctx: { actor: Actor; now: string },
+    ) => { client?: Client; events: ContactEvent[] },
+    actor: Actor,
+  ) =>
+    store.mutate((db) => {
+      const index = db.clients.findIndex((c) => c.id === clientId);
+      const client = db.clients[index];
+      if (!client) throw new DomainError('NOT_FOUND', 'Client not found.');
+      const result = apply(client, { actor, now: clock().toISOString() });
+      if (result.client) db.clients[index] = result.client;
+      db.contactEvents ??= [];
+      db.contactEvents.push(...result.events);
+      return clientView(db, clientId);
+    });
+
   const routes: Array<{
     method: string;
     pattern: RegExp;
@@ -149,6 +178,61 @@ export function createApi(store: JsonStore, clock: () => Date = () => new Date()
           return clientView(db, client.id);
         });
         return { status: 201, body: view };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/api\/clients\/([\w-]+)\/phone$/,
+      run: async ([clientId], raw) => {
+        const actor = readActor(raw);
+        requireRole(actor, 'ADVISOR', "change a client's phone number");
+        const { phone } = parse(z.object({ phone: phoneChangeSchema }), raw);
+        return {
+          status: 200,
+          body: await contactMutation(clientId!, (c, ctx) => changePhone(c, phone, ctx), actor),
+        };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/api\/clients\/([\w-]+)\/phone\/remove$/,
+      run: async ([clientId], raw) => {
+        const actor = readActor(raw);
+        requireRole(actor, 'ADVISOR', "remove a client's phone number");
+        return { status: 200, body: await contactMutation(clientId!, removePhone, actor) };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/api\/clients\/([\w-]+)\/preferred-contact$/,
+      run: async ([clientId], raw) => {
+        const actor = readActor(raw);
+        requireRole(actor, 'ADVISOR', 'change how a client prefers to be reached');
+        const { preferredContact } = parse(
+          z.object({ preferredContact: preferredContactSchema }),
+          raw,
+        );
+        return {
+          status: 200,
+          body: await contactMutation(
+            clientId!,
+            (c, ctx) => changePreferred(c, preferredContact, ctx),
+            actor,
+          ),
+        };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/api\/clients\/([\w-]+)\/notes$/,
+      run: async ([clientId], raw) => {
+        const actor = readActor(raw);
+        requireRole(actor, 'ADVISOR', 'add a note');
+        const { text } = parse(z.object({ text: noteSchema }), raw);
+        return {
+          status: 201,
+          body: await contactMutation(clientId!, (c, ctx) => addNote(c, text, ctx), actor),
+        };
       },
     },
     {

@@ -38,7 +38,26 @@ export interface Client {
   accountType: AccountType;
   effectiveAddress: Address;
   openedAt: string;
+  /** Ten-digit phone number formatted (201) 555 0123. Absent when none is on record. */
+  phone?: string;
+  /** How the client prefers to be reached. Absent when not set. */
+  preferredContact?: PreferredContact;
 }
+
+export type PreferredContact = 'EMAIL' | 'PHONE' | 'POST';
+
+/** One append-only entry in a client's contact details history. */
+export type ContactEvent = {
+  id?: string;
+  clientId: string;
+  at: string;
+  actor: string;
+  role: Role;
+} & (
+  | { kind: 'PHONE'; from: string | null; to: string | null }
+  | { kind: 'PREFERRED'; from: PreferredContact | null; to: PreferredContact | null }
+  | { kind: 'NOTE'; text: string }
+);
 
 export type AddressChangeStatus = 'PENDING_PRINCIPAL_APPROVAL' | 'EFFECTIVE';
 
@@ -100,6 +119,8 @@ export interface Db {
   clients: Client[];
   addressChanges: AddressChange[];
   applications: AccountApplication[];
+  /** Contact details history, oldest first. Missing in older data files. */
+  contactEvents?: ContactEvent[];
   /** Last number used for each kind of ID, so IDs are predictable in demos and tests. */
   counters: { client: number; addressChange: number; application: number; account: number };
 }

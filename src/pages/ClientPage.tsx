@@ -5,6 +5,7 @@ import { useResource } from '../api/useResource.ts';
 import { AddressFields, EMPTY_ADDRESS } from '../components/AddressFields.tsx';
 import { Avatar } from '../components/Avatar.tsx';
 import { useFocusFirstError } from '../components/Field.tsx';
+import { ContactSection } from '../components/ContactSection.tsx';
 import { History } from '../components/History.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Notice } from '../components/Notice.tsx';
@@ -20,6 +21,7 @@ import {
   formatAddress,
   isPending,
 } from '../domain/address.ts';
+import { PREFERRED_CONTACT_LABELS } from '../domain/contact.ts';
 import { ROLE_LABELS } from '../domain/roles.ts';
 import type { Address, AddressChange, FieldErrors } from '../domain/types.ts';
 import { formatDate, formatDateTime } from '../format.ts';
@@ -77,6 +79,18 @@ export function ClientPage({ clientId }: { clientId: string }) {
             <dd>{client.email}</dd>
           </div>
           <div>
+            <dt className="label">Phone</dt>
+            <dd data-testid="client-phone">{client.phone ?? 'No phone number'}</dd>
+          </div>
+          <div>
+            <dt className="label">Preferred contact</dt>
+            <dd data-testid="client-preferred">
+              {client.preferredContact
+                ? PREFERRED_CONTACT_LABELS[client.preferredContact]
+                : 'Not set'}
+            </dd>
+          </div>
+          <div>
             <dt className="label">Client since</dt>
             <dd>{formatDate(client.openedAt)}</dd>
           </div>
@@ -109,6 +123,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
               </p>
             )}
           </section>
+          <ContactSection view={data} onChanged={onChanged} />
           <AddressChangeForm
             clientId={client.id}
             current={client.effectiveAddress}

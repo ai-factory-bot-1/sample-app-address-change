@@ -11,6 +11,7 @@ import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import { formatAddress } from '../domain/address.ts';
+import { phoneDigits } from '../domain/contact.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -38,6 +39,8 @@ export function ClientsPage() {
         client.accountNumber,
         client.email,
         formatAddress(client.effectiveAddress),
+        client.phone ?? '',
+        phoneDigits(client.phone ?? ''),
       ]),
   );
   const filtered = shown.length !== clients.length;
@@ -105,7 +108,7 @@ export function ClientsPage() {
             <div className="card table-card">
               <ListToolbar
                 searchLabel="Filter clients"
-                placeholder="Search by name, ID or city"
+                placeholder="Search by name, ID, phone or city"
                 query={query}
                 onQuery={setQuery}
                 waitingLabel="To approve"
@@ -149,6 +152,7 @@ export function ClientsPage() {
                       <th>Client</th>
                       <th>Client ID</th>
                       <th>Account</th>
+                      <th>Phone</th>
                       <th>Mailing address</th>
                       <th>Address change</th>
                       <th aria-hidden="true" />
@@ -179,6 +183,7 @@ export function ClientsPage() {
                             {ACCOUNT_TYPE_LABELS[client.accountType]}
                           </span>
                         </td>
+                        <td>{client.phone}</td>
                         <td>
                           {client.effectiveAddress.line1}
                           <span className="cell-sub">
