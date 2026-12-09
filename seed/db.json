@@ -88,7 +88,7 @@
           "actor": "Alex Morgan",
           "role": "ADVISOR",
           "action": "Address change requested",
-          "detail": "1500 Main Street, Dallas, TX 75202 \u2192 2200 Ross Avenue, Dallas, TX 75201"
+          "detail": "1500 Main Street, Dallas, TX 75202 → 2200 Ross Avenue, Dallas, TX 75201"
         },
         {
           "at": "2026-08-14T13:20:00.000Z",

@@ -33,7 +33,7 @@ export function ClientsPage() {
   const shown = clients.filter(
     (client) =>
       (!onlyWaiting || client.pendingChangeStatus) &&
-      matchesQuery(query, [
+      (matchesQuery(query, [
         client.name,
         client.id,
         client.accountNumber,
@@ -41,7 +41,9 @@ export function ClientsPage() {
         formatAddress(client.effectiveAddress),
         client.phone ?? '',
         phoneDigits(client.phone ?? ''),
-      ]),
+      ]) ||
+        (phoneDigits(query).length > 0 &&
+          phoneDigits(client.phone ?? '').includes(phoneDigits(query)))),
   );
   const filtered = shown.length !== clients.length;
 

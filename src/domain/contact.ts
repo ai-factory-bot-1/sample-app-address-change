@@ -69,7 +69,6 @@ export function changePhone(client: Client, input: string, ctx: Ctx) {
   }
   const next: Client = { ...client, phone };
   const events = [event(ctx, client.id, { kind: 'PHONE', from: client.phone ?? null, to: phone })];
-  if (!client.phone && client.preferredContact === 'PHONE') delete next.preferredContact;
   return { client: next, events };
 }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, ApiError } from '../api/client.ts';
 import type { ClientView } from '../api/contract.ts';
 import {
@@ -36,6 +36,13 @@ export function ContactSection({
   const [confirming, setConfirming] = useState<Pending>();
   const [busy, setBusy] = useState(false);
   const isAdvisor = actor.role === 'ADVISOR';
+  useEffect(() => {
+    setPreferred(client.preferredContact ?? '');
+  }, [client.preferredContact]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    dialogRef.current?.querySelector('button')?.focus();
+  }, [confirming]);
 
   const run = async (
     call: () => Promise<ClientView>,
@@ -96,7 +103,7 @@ export function ContactSection({
   }
 
   const confirmBox = (title: string, body: string[], onYes: () => void, yes: string) => (
-    <div className="card-section approval" role="alertdialog" aria-label={title}>
+    <div ref={dialogRef} className="card-section approval" role="alertdialog" aria-label={title}>
       <p className="approval-title">{title}</p>
       {body.map((line) => (
         <p className="body-sm" key={line}>
@@ -199,10 +206,7 @@ export function ContactSection({
       <section className="card" aria-label="Preferred contact">
         <header className="card-hd">
           <h2 className="h2">Preferred way to be reached</h2>
-          <p className="card-hd-sub">
-            Email uses the email on the client record ({client.email}). Nothing is sent to the
-            client.
-          </p>
+          <p className="card-hd-sub">Email uses the email on the client record ({client.email}).</p>
         </header>
         <form
           className="card-bd"
