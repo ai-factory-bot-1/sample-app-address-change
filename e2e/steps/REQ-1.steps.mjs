@@ -398,7 +398,13 @@ export default [
   {
     patterns: ['the client list shows that the client has no email address'],
     run: async (ctx) => {
-      ctx.assert(st(ctx).listRow.includes(NONE), `List row lacks "${NONE}": ${st(ctx).listRow}`);
+      if (!/\/clients\/?$/.test(new URL(ctx.page.url()).pathname)) {
+        await ctx.page.goto(ctx.baseUrl + '/clients');
+      }
+      const row = ctx.page.locator('tr', { hasText: 'Jordan Lee' });
+      await row.waitFor();
+      const text = await row.innerText();
+      ctx.assert(text.includes(NONE), `List row lacks "${NONE}": ${text}`);
     },
   },
   {
