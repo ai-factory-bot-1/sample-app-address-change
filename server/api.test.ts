@@ -174,3 +174,19 @@ describe('account-opening API', () => {
     );
   });
 });
+
+describe('email API', () => {
+  it('changes, records and removes an email; only Advisors may', async () => {
+    const { handle } = createTestApi();
+    const url = '/api/clients/C-1001/email';
+    expect((await handle('POST', url, { actor: principal, email: 'a@b.co' })).status).toBe(403);
+    expect((await handle('POST', url, { actor: advisor, email: 'nope' })).status).toBe(400);
+    const set = await handle('POST', url, { actor: advisor, email: 'new@example.com' });
+    expect((set.body as ClientView).client.email).toBe('new@example.com');
+    const removed = await handle('POST', url, { actor: advisor, email: null });
+    const view = removed.body as ClientView;
+    expect(view.client.email).toBe('');
+    expect(view.emailChanges).toHaveLength(2);
+    expect(view.emailChanges[0]).toMatchObject({ newValue: '', oldValue: 'new@example.com' });
+  });
+});
