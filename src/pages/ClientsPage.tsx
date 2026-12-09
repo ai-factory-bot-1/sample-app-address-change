@@ -168,7 +168,7 @@ export function ClientsPage() {
                               <Link to={`/clients/${client.id}`} className="cell-title">
                                 {client.name}
                               </Link>
-                              <span className="cell-sub">{client.email || 'No email address'}</span>
+                              <span className="cell-sub">{client.email}</span>
                             </div>
                           </div>
                         </td>
