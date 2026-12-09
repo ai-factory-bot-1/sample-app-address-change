@@ -75,7 +75,9 @@ export function ClientsPage() {
                     ? 'Nothing is waiting'
                     : approver
                       ? 'Waiting for you'
-                      : 'With the Supervising Principal',
+                      : clients.some((c) => c.pendingChangeStatus === 'PENDING_TAX_OPS_APPROVAL')
+                        ? 'A Tax Operations approval is still needed'
+                        : 'With the Supervising Principal',
                 needsPerson: true,
               },
               {

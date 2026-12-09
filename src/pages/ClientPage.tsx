@@ -189,7 +189,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so a ${latest ? approverLabel(latest) : 'reviewer'} must approve this change. The current address stays effective until then.`,
+          : `The state changes, so a ${latest ? approverLabel(latest) : 'reviewer'} must approve this change, then Tax Operations. The current address stays effective until then.`,
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -201,7 +201,7 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs Supervising Principal and Tax Operations approval.'
     : changesState(current, address)
       ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
@@ -255,26 +255,54 @@ function approverLabel(change: AddressChange): string {
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const cancelled = change.status === 'CANCELLED';
+  const principal = change.history.find(
+    (e) => e.action === 'Approved' && e.role === 'SUPERVISING_PRINCIPAL',
+  );
+  const taxOps = change.history.find((e) => e.action === 'Approved' && e.role === 'TAX_OPERATIONS');
+  const refused = change.history.find((e) => e.action === 'Refused');
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
   ];
   if (change.changesState) {
+    const atPrincipal = change.status === 'PENDING_PRINCIPAL_APPROVAL';
     steps.push({
       label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      caption: atPrincipal
+        ? canApprove
+          ? 'Needs you'
+          : 'Waiting for approval'
+        : principal
+          ? `${principal.actor} · ${formatDateTime(principal.at)}`
+          : undefined,
+      state: atPrincipal ? 'current' : 'done',
+    });
+    const atTaxOps = change.status === 'PENDING_TAX_OPS_APPROVAL';
+    steps.push({
+      label: 'Tax Operations approval',
+      caption: atTaxOps
+        ? canApprove
+          ? 'Needs you'
+          : 'Waiting for Tax Operations'
+        : taxOps
+          ? `${taxOps.actor} · ${formatDateTime(taxOps.at)}`
+          : refused
+            ? `Refused by ${refused.actor} · ${formatDateTime(refused.at)}`
+            : 'After principal approval',
+      state: atTaxOps ? 'current' : atPrincipal || cancelled ? 'upcoming' : 'done',
     });
   }
   steps.push({
     label: 'In effect',
-    caption: waiting
-      ? 'After approval'
-      : change.changesState && last
-        ? formatDateTime(last.at)
-        : 'No approval needed',
-    state: waiting ? 'upcoming' : 'done',
+    caption: cancelled
+      ? 'Cancelled'
+      : waiting
+        ? 'After approval'
+        : change.changesState && last
+          ? formatDateTime(last.at)
+          : 'No approval needed',
+    state: waiting || cancelled ? 'upcoming' : 'done',
   });
   return steps;
 }
@@ -292,6 +320,24 @@ function AddressChangeCard({
   const waiting = isPending(change);
   const canApprove = canApproveAddressChange(change, actor);
   const toast = useToast();
+  const [confirming, setConfirming] = useState<'approve' | 'refuse'>();
+  const taxOpsStage = change.status === 'PENDING_TAX_OPS_APPROVAL';
+  const canRefuse = taxOpsStage && actor.role === 'TAX_OPERATIONS';
+
+  const refuse = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const view = await api.refuseAddressChange(change.id, actor);
+      toast(`Change ${change.id} refused`);
+      onChanged(view, 'Refused. The change is cancelled and the current address stays in effect.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not refuse the change.');
+    } finally {
+      setBusy(false);
+      setConfirming(undefined);
+    }
+  };
 
   const approve = async () => {
     setBusy(true);
@@ -303,13 +349,14 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+          ? `Approved. The change now waits for ${approverLabel(updated)} approval. The current address stays in effect until then.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not approve the change.');
     } finally {
       setBusy(false);
+      setConfirming(undefined);
     }
   };
 
@@ -364,13 +411,24 @@ function AddressChangeCard({
         )}
       </div>
 
+      {change.status === 'CANCELLED' && (
+        <div className="card-section">
+          <p className="body-sm">
+            Cancelled. Tax Operations refused this change, so the current address stays in effect.
+          </p>
+        </div>
+      )}
+
       {waiting && (
         <div className="card-section approval">
-          {canApprove ? (
-            <div className="approval-ask">
+          {canApprove && confirming === 'approve' ? (
+            <div className="approval-ask" role="alertdialog" aria-label="Confirm approval">
               <div>
-                <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="approval-title">Confirm approval</p>
+                <p className="body-sm">
+                  This approval cannot be undone. Once approved, the new address becomes the
+                  client's effective mailing address and the change is effective.
+                </p>
               </div>
               <button
                 className="btn btn-primary"
@@ -379,14 +437,71 @@ function AddressChangeCard({
                 aria-busy={busy}
                 onClick={() => void approve()}
               >
+                Confirm approval
+              </button>
+              <button className="btn" type="button" onClick={() => setConfirming(undefined)}>
+                Cancel
+              </button>
+            </div>
+          ) : canRefuse && confirming === 'refuse' ? (
+            <div className="approval-ask" role="alertdialog" aria-label="Confirm refusal">
+              <div>
+                <p className="approval-title">Confirm refusal</p>
+                <p className="body-sm">
+                  This refusal cannot be undone. Once refused, the change is cancelled and the
+                  current address stays in effect.
+                </p>
+              </div>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() => void refuse()}
+              >
+                Confirm refusal
+              </button>
+              <button className="btn" type="button" onClick={() => setConfirming(undefined)}>
+                Cancel
+              </button>
+            </div>
+          ) : canApprove ? (
+            <div className="approval-ask">
+              <div>
+                <p className="approval-title">Approve this change?</p>
+                <p className="body-sm">
+                  {taxOpsStage
+                    ? 'The new address takes effect once you approve.'
+                    : 'Your approval passes the change on to Tax Operations. The current address stays in effect until then.'}
+                </p>
+              </div>
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() => (taxOpsStage ? setConfirming('approve') : void approve())}
+              >
                 Approve address change
               </button>
-              {error && <Notice tone="error">{error}</Notice>}
+              {canRefuse && (
+                <button className="btn" type="button" onClick={() => setConfirming('refuse')}>
+                  Refuse address change
+                </button>
+              )}
             </div>
           ) : (
             <Locked>
-              Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
+              {taxOpsStage
+                ? 'Waiting for Tax Operations. Switch role in the top bar to approve.'
+                : `Waiting for a ${approverLabel(change)}. Switch role in the top bar to approve.`}
             </Locked>
+          )}
+          {error && <Notice tone="error">{error}</Notice>}
+          {taxOpsStage && (
+            <p className="body-sm">
+              The current address stays in effect until Tax Operations approves.
+            </p>
           )}
         </div>
       )}
