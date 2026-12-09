@@ -145,16 +145,19 @@ behaviors:
     criteria:
       - given: An address change is waiting for approval
         when: An Advisor tries to approve it
-        then: The API answers 403 and the domain error reads "You need the Supervising Principal role to approve an address change."
+        then: The API answers 403 and the domain error reads 'You need the Supervising Principal role to approve an address change.'
       - given: The actor is a Supervising Principal
         when: The actor tries to propose an address change with an invalid address
         then: The API answers 403, not 400, because the role is checked first.
       - given: A submitted application
         when: An Advisor tries to approve it
-        then: The error reads "You need the Operations role to approve an account application."
+        then: The error reads 'You need the Operations role to approve an account application.'
       - given: The actor is a Supervising Principal
         when: The actor tries to propose an address change
-        then: The error reads "You need the Advisor role to propose an address change."
+        then: The error reads 'You need the Advisor role to propose an address change.'
+      - given: The actor is not an Advisor
+        when: The actor requests a client email change or removal
+        then: The API answers 403 before validating the email.
     evidence:
       code:
         - path: src/domain/roles.ts
@@ -188,6 +191,8 @@ behaviors:
           name: only lets a Supervising Principal approve
         - path: src/domain/accountOpening.test.ts
           name: only lets Operations approve
+        - path: server/api.test.ts
+          name: changes, records and removes an email; only Advisors may
     provenance: inferred
   - id: CAP-ROLES-B07
     description: The system checks that the actor sent with a write request has a name and a known role, and rejects the request otherwise.
@@ -289,14 +294,15 @@ Tests: none yet
 
 ### CAP-ROLES-B06: The system refuses an action when the acting role is not the one the action requires, with a FORBIDDEN error that names the needed role.
 
-- **Given** An address change is waiting for approval, **when** An Advisor tries to approve it, **then** The API answers 403 and the domain error reads "You need the Supervising Principal role to approve an address change.".
+- **Given** An address change is waiting for approval, **when** An Advisor tries to approve it, **then** The API answers 403 and the domain error reads 'You need the Supervising Principal role to approve an address change.'.
 - **Given** The actor is a Supervising Principal, **when** The actor tries to propose an address change with an invalid address, **then** The API answers 403, not 400, because the role is checked first..
-- **Given** A submitted application, **when** An Advisor tries to approve it, **then** The error reads "You need the Operations role to approve an account application.".
-- **Given** The actor is a Supervising Principal, **when** The actor tries to propose an address change, **then** The error reads "You need the Advisor role to propose an address change.".
+- **Given** A submitted application, **when** An Advisor tries to approve it, **then** The error reads 'You need the Operations role to approve an account application.'.
+- **Given** The actor is a Supervising Principal, **when** The actor tries to propose an address change, **then** The error reads 'You need the Advisor role to propose an address change.'.
+- **Given** The actor is not an Advisor, **when** The actor requests a client email change or removal, **then** The API answers 403 before validating the email..
 
 Code: `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`), `src/domain/errors.ts` (`DomainError`), `server/api.ts` (`createApi`, `STATUS`, `errorResponse`), `src/domain/address.ts` (`proposeAddressChange`, `approveAddressChange`), `src/domain/accountOpening.ts` (`submitApplication`, `approveApplication`)
 
-Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `server/api.test.ts`: "checks the role before validating the address (403, not 400)"; `src/domain/address.test.ts`: "only lets an Advisor propose a change"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"; `src/domain/accountOpening.test.ts`: "only lets Operations approve"
+Tests: `server/api.test.ts`: "rejects an approval from the wrong role with 403"; `server/api.test.ts`: "checks the role before validating the address (403, not 400)"; `src/domain/address.test.ts`: "only lets an Advisor propose a change"; `src/domain/address.test.ts`: "only lets a Supervising Principal approve"; `src/domain/accountOpening.test.ts`: "only lets Operations approve"; `server/api.test.ts`: "changes, records and removes an email; only Advisors may"
 
 ### CAP-ROLES-B07: The system checks that the actor sent with a write request has a name and a known role, and rejects the request otherwise.
 
@@ -320,7 +326,7 @@ Tests: none yet
 - There are exactly three roles: ADVISOR, SUPERVISING_PRINCIPAL and OPERATIONS. They are shown as Advisor, Supervising Principal and Operations.
 - Each role has one fixed demo user: Alex Morgan (Advisor), Priya Shah (Supervising Principal) and Sam Rivera (Operations).
 - The default role is Advisor.
-- Each action allows one role only: Advisor proposes address changes and submits applications, the Supervising Principal approves address changes, and Operations approves applications.
+- Each action allows one role only: Advisor proposes address changes, changes or removes client emails and submits applications; the Supervising Principal approves address changes; and Operations approves applications.
 - The role is checked before the input is validated, so a wrong role gets 403 even when the input is also invalid.
 - History entries can also have the role SYSTEM. SYSTEM is not selectable in the picker.
 
