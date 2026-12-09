@@ -95,21 +95,10 @@ export interface AccountApplication extends AccountApplicationInput {
   history: AuditEvent[];
 }
 
-/** One change or removal of a client's email. Append-only; empty string means no email. */
-export interface EmailChange {
-  clientId: string;
-  changedBy: string;
-  role: Role;
-  changedAt: string;
-  oldValue: string;
-  newValue: string;
-}
-
 /** Everything the app stores (one JSON file, see server/store.ts). */
 export interface Db {
   clients: Client[];
   addressChanges: AddressChange[];
-  emailChanges?: EmailChange[];
   applications: AccountApplication[];
   /** Last number used for each kind of ID, so IDs are predictable in demos and tests. */
   counters: { client: number; addressChange: number; application: number; account: number };

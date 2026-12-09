@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 import { api, ApiError } from '../api/client.ts';
 import type { ClientView } from '../api/contract.ts';
 import { useResource } from '../api/useResource.ts';
 import { AddressFields, EMPTY_ADDRESS } from '../components/AddressFields.tsx';
 import { Avatar } from '../components/Avatar.tsx';
-import { describedBy, Field, useFocusFirstError } from '../components/Field.tsx';
+import { useFocusFirstError } from '../components/Field.tsx';
 import { History } from '../components/History.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Notice } from '../components/Notice.tsx';
@@ -12,7 +12,7 @@ import { EmptyState, Locked, PageError, PageLoading } from '../components/PageSt
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Steps, type Step } from '../components/Steps.tsx';
 import { useToast } from '../components/Toast.tsx';
-import { ACCOUNT_TYPE_LABELS, emailSchema } from '../domain/accountOpening.ts';
+import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import {
   approverRole,
   canApproveAddressChange,
@@ -43,7 +43,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
   if (error) return <PageError message={error} backTo="/clients" backLabel="Back to clients" />;
   if (!data) return <PageLoading label="Loading client…" />;
 
-  const { client, addressChanges, emailChanges } = data;
+  const { client, addressChanges } = data;
   const pending = addressChanges.find(isPending);
 
   return (
@@ -74,7 +74,7 @@ export function ClientPage({ clientId }: { clientId: string }) {
           </div>
           <div>
             <dt className="label">Email</dt>
-            <dd>{client.email || 'No email address'}</dd>
+            <dd>{client.email}</dd>
           </div>
           <div>
             <dt className="label">Client since</dt>
@@ -109,7 +109,6 @@ export function ClientPage({ clientId }: { clientId: string }) {
               </p>
             )}
           </section>
-          <EmailSection client={client} emailChanges={emailChanges} onChanged={onChanged} />
           <AddressChangeForm
             clientId={client.id}
             current={client.effectiveAddress}
@@ -396,191 +395,5 @@ function AddressChangeCard({
         <History events={change.history} />
       </div>
     </article>
-  );
-}
-
-function EmailSection({
-  client,
-  emailChanges,
-  onChanged,
-}: {
-  client: ClientView['client'];
-  emailChanges: ClientView['emailChanges'];
-  onChanged: (view: ClientView, message: string) => void;
-}) {
-  const { actor } = useSession();
-  const [email, setEmail] = useState('');
-  const [fieldError, setFieldError] = useState<string>();
-  const [error, setError] = useState<string>();
-  const [confirm, setConfirm] = useState<'change' | 'remove'>();
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
-
-  const validEmail = (value: string) => emailSchema.safeParse(value).success;
-  const errors = useMemo<FieldErrors>(() => {
-    const result: FieldErrors = {};
-    if (fieldError) result['email'] = fieldError;
-    return result;
-  }, [fieldError]);
-  const form = useFocusFirstError(errors);
-  const dialog = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (confirm) dialog.current?.focus();
-  }, [confirm]);
-  const onDialogKey = (event: KeyboardEvent<HTMLElement>) => {
-    if (event.key === 'Escape') setConfirm(undefined);
-  };
-
-  const run = async (value: string | null) => {
-    setBusy(true);
-    setError(undefined);
-    try {
-      const view = await api.changeEmail(client.id, actor, value);
-      setEmail('');
-      setConfirm(undefined);
-      toast(value === null ? 'Email removed' : 'Email updated');
-      onChanged(
-        view,
-        value === null ? 'The email address was removed.' : 'The new email address is effective.',
-      );
-    } catch (cause) {
-      setConfirm(undefined);
-      if (cause instanceof ApiError && cause.fields['email']) setFieldError(cause.fields['email']);
-      else setError(cause instanceof Error ? cause.message : 'Could not save the email.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const trimmed = email.trim();
-  return (
-    <>
-      <section className="card card-bd" aria-label="Email address">
-        <h2 className="h2">Email address</h2>
-        {actor.role !== 'ADVISOR' ? (
-          <Locked>
-            Only an Advisor can change a client's email. Switch to Advisor in the top bar.
-          </Locked>
-        ) : (
-          <form
-            noValidate
-            ref={form}
-            onSubmit={(event) => {
-              event.preventDefault();
-              setError(undefined);
-              if (!validEmail(trimmed)) {
-                setFieldError('Enter a valid email address');
-                return;
-              }
-              setFieldError(undefined);
-              setConfirm('change');
-            }}
-          >
-            {error && <Notice tone="error">{error}</Notice>}
-            <Field id="client-email" label="Email address" error={fieldError}>
-              <input
-                id="client-email"
-                className="input"
-                type="email"
-                value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  setFieldError(undefined);
-                }}
-                {...describedBy('client-email', fieldError)}
-              />
-            </Field>
-            {confirm === 'change' && (
-              <div
-                className="approval-ask"
-                role="alertdialog"
-                aria-label="Confirm email change"
-                tabIndex={-1}
-                ref={dialog}
-                onKeyDown={onDialogKey}
-              >
-                <p className="approval-title">
-                  Change email to {trimmed}? The change takes effect at once.
-                </p>
-                <button
-                  className="btn btn-primary"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(trimmed)}
-                >
-                  Confirm email change
-                </button>
-                <button className="btn" type="button" onClick={() => setConfirm(undefined)}>
-                  Cancel
-                </button>
-              </div>
-            )}
-            {confirm === 'remove' && (
-              <div
-                className="approval-ask"
-                role="alertdialog"
-                aria-label="Confirm email removal"
-                tabIndex={-1}
-                ref={dialog}
-                onKeyDown={onDialogKey}
-              >
-                <p className="approval-title">
-                  Remove the email address? The client will be left with no email address.
-                </p>
-                <button
-                  className="btn btn-primary"
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void run(null)}
-                >
-                  Confirm email removal
-                </button>
-                <button className="btn" type="button" onClick={() => setConfirm(undefined)}>
-                  Cancel
-                </button>
-              </div>
-            )}
-            {!confirm && (
-              <div className="form-actions">
-                <button className="btn btn-primary" type="submit">
-                  Change email
-                </button>
-                {client.email && (
-                  <button className="btn" type="button" onClick={() => setConfirm('remove')}>
-                    Remove email
-                  </button>
-                )}
-              </div>
-            )}
-          </form>
-        )}
-      </section>
-      <section className="card card-bd" aria-label="Email history">
-        <h2 className="h2">Email history</h2>
-        {emailChanges.length === 0 ? (
-          <p className="body-sm">No email changes yet.</p>
-        ) : (
-          <ol className="timeline">
-            {emailChanges.map((change) => (
-              <li key={change.changedAt}>
-                <div className="timeline-hd">
-                  <b>{change.newValue ? 'Email changed' : 'Email removed'}</b>
-                  <time className="meta" dateTime={change.changedAt}>
-                    {formatDateTime(change.changedAt)}
-                  </time>
-                </div>
-                <p className="body-sm">
-                  Old: {change.oldValue || 'No email address'} · New:{' '}
-                  {change.newValue || 'No email address'}
-                </p>
-                <p className="meta">
-                  {change.changedBy} · {ROLE_LABELS[change.role]}
-                </p>
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
-    </>
   );
 }
