@@ -1951,7 +1951,3 @@ button {
     transition: none !important;
   }
 }
-
-.address-text .label {
-  text-transform: none;
-}

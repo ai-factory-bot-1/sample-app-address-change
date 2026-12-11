@@ -169,9 +169,6 @@ export function SearchPalette({ onClose }: { onClose: (reason?: 'dismiss' | 'nav
     } else if (event.key === 'Escape') {
       event.preventDefault();
       onClose('dismiss');
-    } else if (event.key === 'Tab') {
-      // The search box is the only control, so focus stays in it while the palette is open.
-      event.preventDefault();
     }
   };
 
