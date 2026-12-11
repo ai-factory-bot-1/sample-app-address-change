@@ -34,8 +34,9 @@ describe('address-change API', () => {
       'PENDING_PRINCIPAL_APPROVAL',
     );
 
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
     const approved = await handle('POST', '/api/address-changes/AC-2/approve', {
-      actor: principal,
+      actor: DEMO_USERS.TAX_OPERATIONS,
     });
     expect(approved.status).toBe(200);
     expect((approved.body as ClientView).client.effectiveAddress).toEqual(newYork);
