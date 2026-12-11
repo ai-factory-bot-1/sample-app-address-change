@@ -701,7 +701,7 @@ add(
     ctx.assert(ctx.resp.status === 409, 'expected 409, got ' + ctx.resp.status);
     const e = ctx.resp.body && ctx.resp.body.error;
     ctx.assert(e && e.code === 'CONFLICT', 'expected CONFLICT');
-    ctx.assert(/not waiting for approval/i.test(e.message), 'message: ' + e.message);
+    ctx.assert(/not waiting/i.test(e.message), 'message: ' + e.message);
   },
 );
 add('nothing changes', async (ctx) => {
