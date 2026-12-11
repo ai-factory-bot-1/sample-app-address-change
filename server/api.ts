@@ -15,6 +15,7 @@ import {
 import {
   addressSchema,
   approveAddressChange,
+  denyAddressChange,
   isPending,
   proposeAddressChange,
 } from '../src/domain/address.ts';
@@ -35,6 +36,7 @@ const actorSchema = z.object({
 });
 
 const proposeBodySchema = z.object({ actor: actorSchema, proposedAddress: addressSchema });
+const denyBodySchema = z.object({ actor: actorSchema, reason: z.string().max(500).default('') });
 const actorBodySchema = z.object({ actor: actorSchema });
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -168,6 +170,28 @@ export function createApi(store: JsonStore, clock: () => Date = () => new Date()
             now: clock().toISOString(),
           });
           db.clients[clientIndex] = result.client;
+          db.addressChanges[changeIndex] = result.change;
+          return clientView(db, client.id);
+        });
+        return { status: 200, body: view };
+      },
+    },
+    {
+      method: 'POST',
+      pattern: /^\/api\/address-changes\/([\w-]+)\/deny$/,
+      run: async ([changeId], raw) => {
+        const { actor, reason } = parse(denyBodySchema, raw);
+        const view = await store.mutate((db) => {
+          const changeIndex = db.addressChanges.findIndex((c) => c.id === changeId);
+          const change = db.addressChanges[changeIndex];
+          if (!change) throw new DomainError('NOT_FOUND', 'Address change not found.');
+          const client = db.clients.find((c) => c.id === change.clientId);
+          if (!client) throw new DomainError('NOT_FOUND', 'Client not found.');
+          const result = denyAddressChange(client, change, {
+            actor,
+            reason,
+            now: clock().toISOString(),
+          });
           db.addressChanges[changeIndex] = result.change;
           return clientView(db, client.id);
         });

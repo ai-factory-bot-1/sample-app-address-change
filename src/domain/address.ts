@@ -38,11 +38,12 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_REVIEW: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
 export function isPending(change: AddressChange): boolean {
-  return change.status !== 'EFFECTIVE';
+  return change.status === 'PENDING_PRINCIPAL_APPROVAL' || change.status === 'PENDING_TAX_REVIEW';
 }
 
 /** The role that must approve this change next, or undefined when nothing is waiting. */
@@ -52,7 +53,7 @@ export function approverRole(change: AddressChange): Role | undefined {
 
 /** True when `actor` is the one who can approve this change now. */
 export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
-  return approverRole(change) === actor.role;
+  return approverRole(change) === actor.role && actor.name !== change.requestedBy;
 }
 
 /** True when two addresses are the same once case and spacing are ignored. */
@@ -149,27 +150,61 @@ export function proposeAddressChange(
           actor: 'System',
           role: 'SYSTEM',
           action: 'Sent for approval',
-          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval required.`,
+          detail: `State changes from ${client.effectiveAddress.state} to ${proposedAddress.state}. Supervising Principal approval, then Tax Operations review, required.`,
         },
       ],
     },
   };
 }
 
-/** The Supervising Principal approves a pending state change; the new address becomes effective. */
+function checkDecision(client: Client, change: AddressChange, actor: Actor, verb: string) {
+  const approver = approverRole(change);
+  // Tax decisions are refused for every other role whatever the state of the change.
+  requireRole(actor, approver ?? 'TAX_OPERATIONS', `${verb} an address change`);
+  if (!approver) {
+    throw new DomainError('CONFLICT', 'This address change is not waiting for approval.');
+  }
+  if (change.clientId !== client.id) {
+    throw new DomainError('CONFLICT', 'This address change belongs to another client.');
+  }
+  if (actor.name === change.requestedBy) {
+    throw new DomainError(
+      'FORBIDDEN',
+      `You requested this address change, so you cannot ${verb} it. Someone else has to decide.`,
+    );
+  }
+  return approver;
+}
+
+/**
+ * A Supervising Principal approval sends the change to Tax Operations.
+ * A Tax Operations approval makes the new address effective.
+ */
 export function approveAddressChange(
   client: Client,
   change: AddressChange,
   options: { actor: Actor; now: string },
 ): { client: Client; change: AddressChange } {
   const { actor, now } = options;
-  const approver = approverRole(change);
-  if (!approver) {
-    throw new DomainError('CONFLICT', 'This address change is not waiting for approval.');
-  }
-  requireRole(actor, approver, 'approve an address change');
-  if (change.clientId !== client.id) {
-    throw new DomainError('CONFLICT', 'This address change belongs to another client.');
+  const approver = checkDecision(client, change, actor, 'approve');
+  if (approver === 'SUPERVISING_PRINCIPAL') {
+    return {
+      client,
+      change: {
+        ...change,
+        status: 'PENDING_TAX_REVIEW',
+        history: [
+          ...change.history,
+          {
+            at: now,
+            actor: actor.name,
+            role: actor.role,
+            action: 'Approved',
+            detail: 'Supervising Principal approved the change. It now waits for Tax Operations.',
+          },
+        ],
+      },
+    };
   }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
@@ -182,8 +217,8 @@ export function approveAddressChange(
           at: now,
           actor: actor.name,
           role: actor.role,
-          action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
+          action: 'Tax review approved',
+          detail: 'Tax Operations approved the change.',
         },
         {
           at: now,
@@ -195,4 +230,42 @@ export function approveAddressChange(
       ],
     },
   };
+}
+
+/** Tax Operations denies a change waiting for tax review. The address is never changed. */
+export function denyAddressChange(
+  client: Client,
+  change: AddressChange,
+  options: { actor: Actor; now: string; reason: string },
+): { client: Client; change: AddressChange } {
+  const { actor, now } = options;
+  const reason = options.reason.trim();
+  checkDecision(client, change, actor, 'deny');
+  if (!reason) {
+    throw new DomainError('VALIDATION', 'Enter a reason for denying the change.', {
+      reason: 'Enter a reason for denying the change.',
+    });
+  }
+  return {
+    client,
+    change: {
+      ...change,
+      status: 'DENIED',
+      history: [
+        ...change.history,
+        {
+          at: now,
+          actor: actor.name,
+          role: actor.role,
+          action: 'Denied',
+          detail: reason,
+        },
+      ],
+    },
+  };
+}
+
+/** True when an approved move has taken effect and the change-of-address notice is outstanding. */
+export function noticeOutstanding(change: AddressChange): boolean {
+  return change.changesState && change.status === 'EFFECTIVE';
 }

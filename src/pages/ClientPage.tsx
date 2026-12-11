@@ -19,6 +19,7 @@ import {
   changesState,
   formatAddress,
   isPending,
+  noticeOutstanding,
 } from '../domain/address.ts';
 import { ROLE_LABELS } from '../domain/roles.ts';
 import type { Address, AddressChange, FieldErrors } from '../domain/types.ts';
@@ -170,7 +171,7 @@ function AddressChangeForm({
         <h2 className="h2">Change mailing address</h2>
         <Locked>
           Address change <span className="code">{pending.id}</span> is waiting for approval. You can
-          request another change once it is approved.
+          request another change once it is approved or denied.
         </Locked>
       </section>
     );
@@ -189,7 +190,7 @@ function AddressChangeForm({
         view,
         latest?.status === 'EFFECTIVE'
           ? 'The new address is effective.'
-          : `The state changes, so a ${latest ? approverLabel(latest) : 'reviewer'} must approve this change. The current address stays effective until then.`,
+          : `The state changes, so ${latest ? article(approverLabel(latest)) : 'a reviewer'} must approve this change. The current address stays effective until then.`,
       );
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
@@ -249,13 +250,23 @@ function approverLabel(change: AddressChange): string {
   return role ? ROLE_LABELS[role] : 'reviewer';
 }
 
+function article(label: string): string {
+  return label === 'Tax Operations' ? label : `a ${label}`;
+}
+
 /**
  * The steps an address change goes through. A same-state change has no approval step.
  * The step waiting for a person is `current`.
  */
+function history(change: AddressChange, action: string): string | undefined {
+  const event = change.history.find((e) => e.action === action);
+  return event ? event.actor : undefined;
+}
+
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
   const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const denial = change.history.find((event) => event.action === 'Denied');
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
@@ -263,18 +274,45 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   if (change.changesState) {
     steps.push({
       label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      caption:
+        change.status === 'PENDING_PRINCIPAL_APPROVAL'
+          ? canApprove
+            ? 'Needs you'
+            : 'Waiting for approval'
+          : approval?.actor,
+      state: change.status === 'PENDING_PRINCIPAL_APPROVAL' ? 'current' : 'done',
+    });
+    steps.push({
+      label: 'Tax review',
+      caption:
+        change.status === 'PENDING_TAX_REVIEW'
+          ? canApprove
+            ? 'Needs you'
+            : 'Waiting for approval'
+          : change.status === 'DENIED'
+            ? `Denied by ${denial?.actor}`
+            : change.status === 'EFFECTIVE'
+              ? history(change, 'Tax review approved')
+              : undefined,
+      state:
+        change.status === 'PENDING_TAX_REVIEW'
+          ? 'current'
+          : change.status === 'PENDING_PRINCIPAL_APPROVAL'
+            ? 'upcoming'
+            : 'done',
     });
   }
   steps.push({
     label: 'In effect',
-    caption: waiting
-      ? 'After approval'
-      : change.changesState && last
-        ? formatDateTime(last.at)
-        : 'No approval needed',
-    state: waiting ? 'upcoming' : 'done',
+    caption:
+      waiting || change.status === 'DENIED'
+        ? change.status === 'DENIED'
+          ? 'Not applied'
+          : 'After approval'
+        : change.changesState && last
+          ? formatDateTime(last.at)
+          : 'No approval needed',
+    state: change.status === 'EFFECTIVE' ? 'done' : 'upcoming',
   });
   return steps;
 }
@@ -289,7 +327,10 @@ function AddressChangeCard({
   const { actor } = useSession();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState('');
   const waiting = isPending(change);
+  const denial = change.history.find((e) => e.action === 'Denied');
+  const taxStage = change.status === 'PENDING_TAX_REVIEW';
   const canApprove = canApproveAddressChange(change, actor);
   const toast = useToast();
 
@@ -299,15 +340,34 @@ function AddressChangeCard({
     try {
       const view = await api.approveAddressChange(change.id, actor);
       const updated = view.addressChanges.find((c) => c.id === change.id);
-      toast(`Change ${change.id} approved`);
+      const stillWaiting = updated && isPending(updated);
+      toast(
+        stillWaiting
+          ? `Change ${change.id} now waits for ${approverLabel(updated)}`
+          : `Change ${change.id} approved`,
+      );
       onChanged(
         view,
-        updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+        updated && stillWaiting
+          ? `Approved. The change now waits for ${article(approverLabel(updated))}.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not approve the change.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deny = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      const view = await api.denyAddressChange(change.id, actor, reason);
+      toast(`Change ${change.id} denied`);
+      onChanged(view, 'Denied. The mailing address stays as it was.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not deny the change.');
     } finally {
       setBusy(false);
     }
@@ -364,9 +424,64 @@ function AddressChangeCard({
         )}
       </div>
 
+      {change.status === 'DENIED' && (
+        <div className="card-section">
+          <Notice tone="info">
+            Denied by {denial?.actor}. Reason: {denial?.detail}
+          </Notice>
+        </div>
+      )}
+
+      {noticeOutstanding(change) && (
+        <div className="card-section">
+          <Notice tone="info">
+            Change-of-address notice outstanding. Staff need to send it to the client's previous
+            address, {formatAddress(change.previousAddress)}, within 30 days.
+          </Notice>
+        </div>
+      )}
+
       {waiting && (
         <div className="card-section approval">
-          {canApprove ? (
+          {canApprove && taxStage ? (
+            <div className="approval-ask">
+              <div>
+                <p className="approval-title">Tax Operations review</p>
+                <p className="body-sm">
+                  Current address: {formatAddress(change.previousAddress)}. Proposed address:{' '}
+                  {formatAddress(change.proposedAddress)}.
+                </p>
+              </div>
+              <label className="label" htmlFor={`deny-reason-${change.id}`}>
+                Reason for denying
+              </label>
+              <textarea
+                id={`deny-reason-${change.id}`}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={2}
+              />
+              {!reason.trim() && <p className="body-sm">Enter a reason to deny this change.</p>}
+              <button
+                className="btn btn-primary"
+                type="button"
+                disabled={busy}
+                aria-busy={busy}
+                onClick={() => void approve()}
+              >
+                Approve
+              </button>
+              <button
+                className="btn btn-secondary"
+                type="button"
+                disabled={busy || !reason.trim()}
+                onClick={() => void deny()}
+              >
+                Deny
+              </button>
+              {error && <Notice tone="error">{error}</Notice>}
+            </div>
+          ) : canApprove ? (
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
@@ -385,7 +500,7 @@ function AddressChangeCard({
             </div>
           ) : (
             <Locked>
-              Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
+              Waiting for {article(approverLabel(change))}. Switch role in the top bar to approve.
             </Locked>
           )}
         </div>
