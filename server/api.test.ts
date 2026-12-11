@@ -10,10 +10,52 @@ import { createTestApi } from './testing.ts';
 
 const advisor = DEMO_USERS.ADVISOR;
 const principal = DEMO_USERS.SUPERVISING_PRINCIPAL;
+const taxOps = DEMO_USERS.TAX_OPERATIONS;
 const operations = DEMO_USERS.OPERATIONS;
 const newYork = { line1: '200 Park Avenue', city: 'New York', state: 'NY', postalCode: '10166' };
 
 describe('address-change API', () => {
+  it('lets Tax Operations refuse with a reason, and only Tax Operations', async () => {
+    const { handle } = createTestApi();
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    const url = '/api/address-changes/AC-2/refuse';
+    expect((await handle('POST', url, { actor: taxOps, reason: 'x' })).status).toBe(409);
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+    expect((await handle('POST', url, { actor: principal, reason: 'x' })).status).toBe(403);
+    expect((await handle('POST', url, { actor: taxOps, reason: ' ' })).status).toBe(400);
+    expect((await handle('POST', url, { actor: taxOps, reason: 'x'.repeat(201) })).status).toBe(
+      400,
+    );
+    const refused = await handle('POST', url, { actor: taxOps, reason: 'Bad docs' });
+    expect(refused.status).toBe(200);
+    const view = refused.body as ClientView;
+    expect(view.addressChanges[0]?.status).toBe('REFUSED');
+    expect(view.client.effectiveAddress).not.toEqual(newYork);
+    const again = await handle('POST', '/api/address-changes/AC-2/approve', { actor: taxOps });
+    expect(again.status).toBe(409);
+    const fresh = await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    expect(fresh.status).toBe(201);
+  });
+
+  it('refuses a second approval from the same person', async () => {
+    const { handle } = createTestApi();
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+    const result = await handle('POST', '/api/address-changes/AC-2/approve', {
+      actor: { ...taxOps, name: principal.name },
+    });
+    expect(result.status).toBe(403);
+  });
+
   it('holds a New Jersey to New York move until the Supervising Principal approves', async () => {
     const { handle } = createTestApi();
 
@@ -34,9 +76,10 @@ describe('address-change API', () => {
       'PENDING_PRINCIPAL_APPROVAL',
     );
 
-    const approved = await handle('POST', '/api/address-changes/AC-2/approve', {
-      actor: principal,
-    });
+    const first = await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+    expect(first.status).toBe(200);
+    expect((first.body as ClientView).client.effectiveAddress).not.toEqual(newYork);
+    const approved = await handle('POST', '/api/address-changes/AC-2/approve', { actor: taxOps });
     expect(approved.status).toBe(200);
     expect((approved.body as ClientView).client.effectiveAddress).toEqual(newYork);
   });
