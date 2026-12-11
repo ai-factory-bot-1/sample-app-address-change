@@ -1,11 +1,15 @@
 ---
 id: CAP-SEARCH
 title: Global search
-description: A search palette opened from the top bar or with Cmd/Ctrl+K that jumps to a client, an application or a page. A shared word-matching helper and list toolbar also filter the Clients and Account opening lists.
+description: A global search palette finds pages, clients and applications; the client and application lists also provide local text filters.
 sources:
+  - server/api.ts
+  - server/apiPlugin.ts
+  - server/store.ts
   - src/api/client.ts
   - src/api/contract.ts
   - src/components/Avatar.tsx
+  - src/components/Icon.tsx
   - src/components/ListToolbar.tsx
   - src/components/SearchPalette.tsx
   - src/components/Shell.tsx
@@ -16,169 +20,145 @@ sources:
   - src/router.tsx
 behaviors:
   - id: CAP-SEARCH-B01
-    description: The system opens the search palette from the Search button in the top bar or with Cmd+K (macOS) or Ctrl+K, and the same shortcut closes it again.
+    description: The user opens the search palette from the top bar or with Cmd/Ctrl+K, and can close it with the same shortcut.
     criteria:
       - given: The palette is closed
-        when: The user clicks the Search button in the top bar
-        then: The search palette opens as a dialog and the search box has focus
-      - given: The palette is closed, on any page
-        when: The user presses Cmd+K or Ctrl+K
-        then: The browser's default action is prevented and the palette opens
+        when: The user selects Search or presses Cmd+K or Ctrl+K
+        then: The search palette opens.
       - given: The palette is open
         when: The user presses Cmd+K or Ctrl+K
-        then: The palette closes as a dismissal
-      - given: The user is on macOS, iPhone or iPad
-        when: The top bar renders
-        then: The Search button shows the hint ⌘K. Other platforms show Ctrl K
+        then: The palette closes.
     evidence:
       code:
         - path: src/components/Shell.tsx
           symbols:
             - Shell
-            - SHORTCUT
             - openSearch
             - closeSearch
-        - path: src/components/SearchPalette.tsx
-          symbols:
-            - SearchPalette
+            - onKeyDown
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B02
-    description: The system offers three page shortcuts, Clients, Account opening and New account application, in the palette. They appear even while records are loading or have failed to load.
+    description: The palette offers shortcuts to Clients, Account opening and New account application independently of record loading.
     criteria:
-      - given: The palette has just opened and the records are still loading
-        when: The search box is empty
-        then: The three page shortcuts show under 'Go to' and the other rows are not yet listed
+      - given: The palette is open and the query is empty
+        when: Client and application records are loading, loaded or unavailable
+        then: The Go to group contains Clients, Account opening and New account application.
       - given: The palette is open
-        when: The user opens 'New account application'
-        then: The app navigates to /applications/new
-      - given: The palette is open with a typed query
-        when: The query does not match a page's title, subtitle or search words
-        then: That page shortcut is hidden like any other result
+        when: The user enters a query that does not match a page shortcut
+        then: That shortcut is not shown.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
           symbols:
             - PAGES
             - SearchPalette
-            - Result
+        - path: src/components/ListToolbar.tsx
+          symbols:
+            - matchesQuery
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B03
-    description: The system loads every client and every application each time the palette opens, so the results are current.
+    description: The palette reloads clients and applications whenever it opens.
     criteria:
-      - given: The palette opens
-        when: It mounts
-        then: It requests the client list and the application list at the same time
-      - given: A client or application was added or changed since the palette last opened
-        when: The user opens the palette again
-        then: The new data is searchable, because nothing is cached between openings
-      - given: The records have not arrived and no query matches a page
-        when: The palette shows its empty area
-        then: It shows 'Loading…'
+      - given: The palette is closed
+        when: The user opens it
+        then: The system requests the client list and application list and adds the returned records to the searchable results.
+      - given: The palette has been closed after a previous search
+        when: The user opens it again
+        then: The system requests both lists again and starts with an empty query.
     evidence:
       code:
+        - path: src/components/Shell.tsx
+          symbols:
+            - Shell
         - path: src/components/SearchPalette.tsx
           symbols:
-            - loadRecords
             - SearchPalette
+            - loadRecords
         - path: src/api/client.ts
           symbols:
             - api
             - request
-        - path: src/api/contract.ts
+        - path: server/api.ts
           symbols:
-            - ClientsResponse
-            - ApplicationsResponse
-            - ClientSummary
+            - createApi
+        - path: server/store.ts
+          symbols:
+            - JsonStore
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B04
-    description: The system filters results as the user types. Every word typed must appear, in any order and ignoring case, in the result's title, subtitle or search text.
+    description: The palette filters results as the user types, matching every query word without regard to case or word order.
     criteria:
-      - given: The palette is open
-        when: The user types words separated by spaces
-        then: Only results that contain every word, in any order and any letter case, stay in the list
-      - given: A client
-        when: The user types the client's ID, account number, email or part of the address
-        then: The client is listed, because those values are in the client's search text
-      - given: An application
-        when: The user types its ID, the applicant's email, the account type label or the account number
-        then: The application is listed
-      - given: The user has moved the highlight down the list
-        when: The user changes the query
-        then: The highlight returns to the first result
-      - given: Records are loaded and nothing matches
-        when: The user has typed a query
-        then: The palette shows 'Nothing matches “<query>”.' and hides the list
+      - given: A palette result has a title, subtitle and search text
+        when: The user types words separated by whitespace
+        then: The result remains visible only if every word occurs as a substring in the combined searchable text, ignoring case; the words may appear in any order.
+      - given: Client records are loaded
+        when: The user searches
+        then: A client can match by name, client ID, account number, email or formatted effective address.
+      - given: Application records are loaded
+        when: The user searches
+        then: An application can match by applicant name, application ID, email, account type or account number.
+      - given: No page or loaded record matches the query
+        when: Record loading has completed successfully
+        then: The palette displays a no-match message containing the query.
+      - given: No page matches the query and records are still loading
+        when: The user views the results area
+        then: The palette displays a loading message.
     evidence:
       code:
+        - path: src/components/SearchPalette.tsx
+          symbols:
+            - SearchPalette
+            - loadRecords
+            - PAGES
         - path: src/components/ListToolbar.tsx
           symbols:
             - matchesQuery
-        - path: src/components/SearchPalette.tsx
-          symbols:
-            - SearchPalette
-            - loadRecords
-            - Result
-        - path: src/domain/accountOpening.ts
-          symbols:
-            - ACCOUNT_TYPE_LABELS
         - path: src/domain/address.ts
           symbols:
             - formatAddress
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - ACCOUNT_TYPE_LABELS
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B05
-    description: The system groups results under 'Go to', 'Clients' and 'Applications' headings, in that order. Pages show an icon, people show initials, and records show their ID as a code.
+    description: The palette groups matching pages, clients and applications and identifies each result.
     criteria:
-      - given: Pages, clients and applications all match
-        when: The list renders
-        then: Rows appear in the order Go to, Clients, Applications, each under its own group heading
-      - given: A page result
-        when: It renders
-        then: It shows an icon tile, a title and a subtitle, with no ID code
-      - given: A client or application result
-        when: It renders
-        then: It shows an initials avatar built from the title, the subtitle, and the record ID (such as C-1001 or APP-1) as a code. The subtitle is the address for a client and '<account type> application' for an application
-      - given: A group has no matching rows
-        when: The list renders
-        then: That group heading is not shown
+      - given: Matching results exist in multiple categories
+        when: The user views the palette
+        then: Results appear under Go to, Clients and Applications headings in that order; empty groups are not shown.
+      - given: A result is visible
+        when: The user inspects it
+        then: A page shows an icon; a client or application shows initials and its record ID.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
           symbols:
             - SearchPalette
-            - Result
             - PAGES
             - loadRecords
+            - Result
         - path: src/components/Avatar.tsx
           symbols:
             - Avatar
             - initials
-        - path: src/domain/accountOpening.ts
+        - path: src/components/Icon.tsx
           symbols:
-            - ACCOUNT_TYPE_LABELS
-        - path: src/domain/address.ts
-          symbols:
-            - formatAddress
+            - Icon
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B06
-    description: The system marks a record that is waiting for someone with an orange dot, and the palette footer explains it as 'Waiting for someone'.
+    description: The palette marks records awaiting action with a dot and explains the marker in its footer.
     criteria:
-      - given: A client has an address change awaiting approval (pendingChangeStatus is set)
-        when: The client row renders
-        then: It shows the dot
-      - given: An application has status SUBMITTED
-        when: The application row renders
-        then: It shows the dot
-      - given: A client has no pending change, or an application is APPROVED
-        when: The row renders
-        then: It shows no dot
+      - given: A client has a pending address change or an application has submitted status
+        when: That record appears in the palette
+        then: Its result displays a waiting-for-someone dot.
       - given: The palette is open
-        when: The footer renders
-        then: It shows a dot with the text 'Waiting for someone'
+        when: The user views its footer
+        then: The dot is explained as Waiting for someone.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
@@ -186,32 +166,36 @@ behaviors:
             - SearchPalette
             - loadRecords
             - Result
+        - path: server/api.ts
+          symbols:
+            - createApi
+        - path: src/domain/address.ts
+          symbols:
+            - isPending
         - path: src/api/contract.ts
           symbols:
             - ClientSummary
-      tests: []
+      tests:
+        - path: server/api.test.ts
+          name: holds a New Jersey to New York move until the Supervising Principal approves
+        - path: server/api.test.ts
+          name: makes a same-state change effective at once and leaves nothing pending
     provenance: inferred
   - id: CAP-SEARCH-B07
-    description: The system lets the user move through the results and open one with the keyboard, while focus stays in the search box.
+    description: The user moves through palette results and opens or dismisses the palette with the keyboard while focus stays in the search input.
     criteria:
       - given: The palette has results
-        when: The user presses ArrowDown or ArrowUp
-        then: The highlight moves one row and wraps from the last row to the first, and the other way round
-      - given: A row is highlighted
+        when: The user presses Up or Down
+        then: The highlighted result moves and wraps at either end; it is scrolled into view.
+      - given: A result is highlighted
         when: The user presses Enter
-        then: The app navigates to that row's page and the palette closes
+        then: The system navigates to that result and closes the palette.
       - given: The palette is open
-        when: The user presses Escape
-        then: The palette closes as a dismissal
+        when: The user presses Escape or Tab
+        then: Escape dismisses the palette; Tab leaves focus in the search input.
       - given: The palette is open
-        when: The user presses Tab
-        then: Focus stays in the search box
-      - given: The highlight moves past the visible part of the list
-        when: The active row changes
-        then: The row is scrolled into view
-      - given: There are no results
-        when: The user presses an arrow key or Enter
-        then: Nothing happens
+        when: The user changes the query
+        then: The first matching result becomes highlighted.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
@@ -220,52 +204,47 @@ behaviors:
             - onKeyDown
             - open
             - activeIndex
-            - activeResult
         - path: src/router.tsx
           symbols:
             - navigate
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B08
-    description: The system highlights a row when the mouse moves over it and opens it on click. Clicks inside the palette do not take focus from the search box, and a click on the backdrop closes the palette.
+    description: The user selects palette results with the mouse or dismisses the palette from its backdrop.
     criteria:
-      - given: The palette has results
-        when: The user moves the pointer over a row
-        then: That row becomes the highlighted row
-      - given: The list scrolls under a still pointer
-        when: A mouse-move event repeats the same coordinates
-        then: The highlight does not change
-      - given: A row
+      - given: The palette displays results
+        when: The user moves the pointer over a result
+        then: That result becomes highlighted.
+      - given: A result is visible
         when: The user clicks it
-        then: The app navigates to its page and the palette closes
+        then: The system navigates to the result and closes the palette.
       - given: The palette is open
-        when: The user presses the mouse on a row or the footer
-        then: Focus stays in the search box
-      - given: The palette is open
-        when: The user presses the mouse on the dark backdrop outside the palette
-        then: The palette closes as a dismissal
+        when: The user clicks inside the palette or on its backdrop
+        then: A click inside does not move focus away from the search input; a click on the backdrop dismisses the palette.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
           symbols:
             - SearchPalette
             - onOptionMouseMove
-            - lastPointer
             - open
+        - path: src/router.tsx
+          symbols:
+            - navigate
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B09
-    description: The system manages focus when the palette closes. After opening a result, focus moves to the main content. After dismissing, focus returns to where it was.
+    description: The system restores focus after dismissal and moves it to main content after opening a result.
     criteria:
-      - given: The palette was opened from the Search button
-        when: The user dismisses it (Escape, backdrop, or the shortcut)
-        then: Focus returns to the Search button
-      - given: The palette was opened with the keyboard shortcut while another control had focus
-        when: The user dismisses it
-        then: Focus returns to that control if it is still on the page, else to the Search button
-      - given: The user opens a result
-        when: The palette closes
-        then: Focus moves to the main content area and is not sent back to the earlier control
+      - given: The user opens the palette from a focused element that remains connected
+        when: The user dismisses it without navigating
+        then: Focus returns to that element.
+      - given: The palette is open
+        when: The user opens a result
+        then: Focus moves to the main content.
+      - given: The element that opened the palette is no longer connected
+        when: The user dismisses the palette
+        then: Focus moves to the Search button.
     evidence:
       code:
         - path: src/components/Shell.tsx
@@ -278,75 +257,67 @@ behaviors:
         - path: src/components/SearchPalette.tsx
           symbols:
             - SearchPalette
+            - open
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B10
-    description: The system handles a failed load by keeping the page shortcuts usable and telling the user that clients and applications could not be loaded.
+    description: The palette reports a record-loading failure while keeping matching page shortcuts usable.
     criteria:
-      - given: Loading the clients or applications fails
-        when: The palette still has page results for the query
-        then: An alert bar says 'Could not load clients and applications. Showing pages only.' and the pages stay selectable
-      - given: The load fails
-        when: No result matches the query
-        then: The empty area shows 'Could not load clients and applications.' in an error style
-      - given: The failure has an error message
-        when: The palette shows the empty-state error
-        then: The text is the generic 'Could not load clients and applications.'. The API error message is stored but only shown through this generic text
+      - given: Either the client list or application list request fails
+        when: The palette displays matching page shortcuts
+        then: The shortcuts remain usable and the palette says clients and applications could not be loaded.
+      - given: Record loading fails and no page shortcut matches the query
+        when: The user views the results area
+        then: The palette displays a record-loading error instead of a no-match message.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
           symbols:
             - SearchPalette
             - loadRecords
+            - PAGES
         - path: src/api/client.ts
           symbols:
-            - ApiError
+            - api
             - request
+            - ApiError
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B11
-    description: The system exposes the palette to assistive technology as a modal dialog named 'Search' with a combobox input and a listbox of options.
+    description: The palette exposes a modal search dialog, combobox and result options to assistive technology.
     criteria:
-      - given: The palette is open
-        when: A screen reader reads it
-        then: It is a modal dialog labelled 'Search'. The input is a combobox labelled 'Search clients and applications', and it points to the results listbox
-      - given: A row is highlighted
-        when: The highlight changes
-        then: The input's active descendant is that option, the option is marked selected, and the group headings label their groups
-      - given: Results change or the empty message changes
-        when: The content updates
-        then: The empty message is announced through a polite live region
+      - given: The palette opens
+        when: A user inspects its accessibility semantics
+        then: It is a modal dialog named Search with an automatically focused combobox named Search clients and applications.
+      - given: The palette has results
+        when: The highlighted result changes
+        then: The combobox identifies the active option in the Results listbox and the option exposes its selected state.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
           symbols:
             - SearchPalette
+            - activeIndex
+            - activeResult
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B12
-    description: The system shows a toolbar above the Clients and Account opening lists with a text filter and clear button, an All / waiting switch with a count, and a result count.
+    description: Nonempty client and application lists provide a search box, waiting filter and result count.
     criteria:
-      - given: The Clients or Account opening list has rows
-        when: The page renders
-        then: The toolbar shows a search box ('Filter clients' or 'Filter applications'), an 'All' button, a waiting button ('To approve' or 'In review') and a count
-      - given: The user has typed in the filter
-        when: The user clicks 'Clear search'
-        then: The query is emptied and focus returns to the search box
-      - given: Some items are waiting
-        when: The waiting button renders
-        then: It shows the number of waiting items. With zero waiting it shows no number
-      - given: A filter hides some rows
-        when: The count renders
-        then: It reads '<shown> of <total> clients' or 'applications'. With no filter it reads '<n> client(s)' or '<n> application(s)'
-      - given: A list has no rows
-        when: The page renders
-        then: The toolbar is not shown. An empty state is shown instead
+      - given: The client or application list has loaded at least one record
+        when: The user views its toolbar
+        then: It shows a text filter, All and waiting choices, and a count of displayed records; the waiting choice shows its count when greater than zero.
+      - given: The list filter contains text
+        when: The user selects Clear search
+        then: The text is cleared and focus returns to the search box.
+      - given: The user has narrowed a list
+        when: The toolbar count is displayed
+        then: It reports the number shown out of the total; otherwise it reports the total.
     evidence:
       code:
         - path: src/components/ListToolbar.tsx
           symbols:
             - ListToolbar
-            - matchesQuery
         - path: src/pages/ClientsPage.tsx
           symbols:
             - ClientsPage
@@ -356,257 +327,232 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B13
-    description: The system filters the Clients and Account opening tables in the browser, on rows already loaded, and shows a no-match state with a 'Show all' button.
+    description: The client and application lists filter already loaded rows and offer a way to reset an empty result.
     criteria:
-      - given: The Clients page is loaded
-        when: The user types a word
-        then: Rows stay only if every word is in the name, client ID, account number, email or formatted address
-      - given: The Account opening page is loaded
-        when: The user types a word
-        then: Rows stay only if every word is in the first name, last name, application ID, email or account type label
-      - given: The waiting switch is on
-        when: The list renders
-        then: Only clients with a pending address change, or applications with status SUBMITTED, are shown
-      - given: No row matches
-        when: The table would be empty
-        then: An empty state says 'No clients match' or 'No applications match', or 'Nothing to approve' or 'Nothing in review' when only the switch is on. A 'Show all clients' or 'Show all applications' button clears the query and the switch and focuses the search box
+      - given: The client list is loaded
+        when: The user enters filter words or selects To approve
+        then: The displayed rows match all query words against name, client ID, account number, email and formatted effective address, and the waiting filter restricts rows to clients with a pending change.
+      - given: The application list is loaded
+        when: The user enters filter words or selects In review
+        then: The displayed rows match all query words against applicant name, application ID, email and account type, and the waiting filter restricts rows to submitted applications.
+      - given: A nonempty list has no rows matching its active filters
+        when: The user selects Show all clients or Show all applications
+        then: The query and waiting filter are cleared and focus returns to the list search box.
+      - given: A list filter is in use
+        when: The user changes the query or waiting choice
+        then: The system filters the rows already loaded in the browser rather than requesting a new list.
     evidence:
       code:
         - path: src/pages/ClientsPage.tsx
           symbols:
             - ClientsPage
-            - shown
-            - filtered
-            - searchRef
+            - loadClients
         - path: src/pages/ApplicationsPage.tsx
           symbols:
             - ApplicationsPage
-            - shown
-            - filtered
-            - searchRef
+            - loadApplications
         - path: src/components/ListToolbar.tsx
           symbols:
             - matchesQuery
             - ListToolbar
+        - path: src/domain/address.ts
+          symbols:
+            - formatAddress
+        - path: src/domain/accountOpening.ts
+          symbols:
+            - ACCOUNT_TYPE_LABELS
       tests: []
     provenance: inferred
 ---
 
 # Global search
 
-A search palette opened from the top bar or with Cmd/Ctrl+K that jumps to a client, an application or a page. A shared word-matching helper and list toolbar also filter the Clients and Account opening lists.
+A global search palette finds pages, clients and applications; the client and application lists also provide local text filters.
 
 ## Purpose
 
-Advisors, Supervising Principals and Operations use it to reach a client, an application or a main page quickly without browsing the lists. It also marks records that are waiting for a person. The list toolbar narrows the Clients and Account opening tables in the same way.
+Users search for a page or record and open it directly. They can also narrow the client and application lists to find records or work awaiting review.
 
 ## Behaviors
 
-### CAP-SEARCH-B01: The system opens the search palette from the Search button in the top bar or with Cmd+K (macOS) or Ctrl+K, and the same shortcut closes it again.
+### CAP-SEARCH-B01: The user opens the search palette from the top bar or with Cmd/Ctrl+K, and can close it with the same shortcut.
 
-- **Given** The palette is closed, **when** The user clicks the Search button in the top bar, **then** The search palette opens as a dialog and the search box has focus.
-- **Given** The palette is closed, on any page, **when** The user presses Cmd+K or Ctrl+K, **then** The browser's default action is prevented and the palette opens.
-- **Given** The palette is open, **when** The user presses Cmd+K or Ctrl+K, **then** The palette closes as a dismissal.
-- **Given** The user is on macOS, iPhone or iPad, **when** The top bar renders, **then** The Search button shows the hint ⌘K. Other platforms show Ctrl K.
+- **Given** The palette is closed, **when** The user selects Search or presses Cmd+K or Ctrl+K, **then** The search palette opens..
+- **Given** The palette is open, **when** The user presses Cmd+K or Ctrl+K, **then** The palette closes..
 
-Code: `src/components/Shell.tsx` (`Shell`, `SHORTCUT`, `openSearch`, `closeSearch`), `src/components/SearchPalette.tsx` (`SearchPalette`)
+Code: `src/components/Shell.tsx` (`Shell`, `openSearch`, `closeSearch`, `onKeyDown`)
 
 Tests: none yet
 
-### CAP-SEARCH-B02: The system offers three page shortcuts, Clients, Account opening and New account application, in the palette. They appear even while records are loading or have failed to load.
+### CAP-SEARCH-B02: The palette offers shortcuts to Clients, Account opening and New account application independently of record loading.
 
-- **Given** The palette has just opened and the records are still loading, **when** The search box is empty, **then** The three page shortcuts show under 'Go to' and the other rows are not yet listed.
-- **Given** The palette is open, **when** The user opens 'New account application', **then** The app navigates to /applications/new.
-- **Given** The palette is open with a typed query, **when** The query does not match a page's title, subtitle or search words, **then** That page shortcut is hidden like any other result.
+- **Given** The palette is open and the query is empty, **when** Client and application records are loading, loaded or unavailable, **then** The Go to group contains Clients, Account opening and New account application..
+- **Given** The palette is open, **when** The user enters a query that does not match a page shortcut, **then** That shortcut is not shown..
 
-Code: `src/components/SearchPalette.tsx` (`PAGES`, `SearchPalette`, `Result`)
-
-Tests: none yet
-
-### CAP-SEARCH-B03: The system loads every client and every application each time the palette opens, so the results are current.
-
-- **Given** The palette opens, **when** It mounts, **then** It requests the client list and the application list at the same time.
-- **Given** A client or application was added or changed since the palette last opened, **when** The user opens the palette again, **then** The new data is searchable, because nothing is cached between openings.
-- **Given** The records have not arrived and no query matches a page, **when** The palette shows its empty area, **then** It shows 'Loading…'.
-
-Code: `src/components/SearchPalette.tsx` (`loadRecords`, `SearchPalette`), `src/api/client.ts` (`api`, `request`), `src/api/contract.ts` (`ClientsResponse`, `ApplicationsResponse`, `ClientSummary`)
+Code: `src/components/SearchPalette.tsx` (`PAGES`, `SearchPalette`), `src/components/ListToolbar.tsx` (`matchesQuery`)
 
 Tests: none yet
 
-### CAP-SEARCH-B04: The system filters results as the user types. Every word typed must appear, in any order and ignoring case, in the result's title, subtitle or search text.
+### CAP-SEARCH-B03: The palette reloads clients and applications whenever it opens.
 
-- **Given** The palette is open, **when** The user types words separated by spaces, **then** Only results that contain every word, in any order and any letter case, stay in the list.
-- **Given** A client, **when** The user types the client's ID, account number, email or part of the address, **then** The client is listed, because those values are in the client's search text.
-- **Given** An application, **when** The user types its ID, the applicant's email, the account type label or the account number, **then** The application is listed.
-- **Given** The user has moved the highlight down the list, **when** The user changes the query, **then** The highlight returns to the first result.
-- **Given** Records are loaded and nothing matches, **when** The user has typed a query, **then** The palette shows 'Nothing matches “<query>”.' and hides the list.
+- **Given** The palette is closed, **when** The user opens it, **then** The system requests the client list and application list and adds the returned records to the searchable results..
+- **Given** The palette has been closed after a previous search, **when** The user opens it again, **then** The system requests both lists again and starts with an empty query..
 
-Code: `src/components/ListToolbar.tsx` (`matchesQuery`), `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `Result`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`), `src/domain/address.ts` (`formatAddress`)
+Code: `src/components/Shell.tsx` (`Shell`), `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`), `src/api/client.ts` (`api`, `request`), `server/api.ts` (`createApi`), `server/store.ts` (`JsonStore`)
 
 Tests: none yet
 
-### CAP-SEARCH-B05: The system groups results under 'Go to', 'Clients' and 'Applications' headings, in that order. Pages show an icon, people show initials, and records show their ID as a code.
+### CAP-SEARCH-B04: The palette filters results as the user types, matching every query word without regard to case or word order.
 
-- **Given** Pages, clients and applications all match, **when** The list renders, **then** Rows appear in the order Go to, Clients, Applications, each under its own group heading.
-- **Given** A page result, **when** It renders, **then** It shows an icon tile, a title and a subtitle, with no ID code.
-- **Given** A client or application result, **when** It renders, **then** It shows an initials avatar built from the title, the subtitle, and the record ID (such as C-1001 or APP-1) as a code. The subtitle is the address for a client and '<account type> application' for an application.
-- **Given** A group has no matching rows, **when** The list renders, **then** That group heading is not shown.
+- **Given** A palette result has a title, subtitle and search text, **when** The user types words separated by whitespace, **then** The result remains visible only if every word occurs as a substring in the combined searchable text, ignoring case; the words may appear in any order..
+- **Given** Client records are loaded, **when** The user searches, **then** A client can match by name, client ID, account number, email or formatted effective address..
+- **Given** Application records are loaded, **when** The user searches, **then** An application can match by applicant name, application ID, email, account type or account number..
+- **Given** No page or loaded record matches the query, **when** Record loading has completed successfully, **then** The palette displays a no-match message containing the query..
+- **Given** No page matches the query and records are still loading, **when** The user views the results area, **then** The palette displays a loading message..
 
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `Result`, `PAGES`, `loadRecords`), `src/components/Avatar.tsx` (`Avatar`, `initials`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`), `src/domain/address.ts` (`formatAddress`)
-
-Tests: none yet
-
-### CAP-SEARCH-B06: The system marks a record that is waiting for someone with an orange dot, and the palette footer explains it as 'Waiting for someone'.
-
-- **Given** A client has an address change awaiting approval (pendingChangeStatus is set), **when** The client row renders, **then** It shows the dot.
-- **Given** An application has status SUBMITTED, **when** The application row renders, **then** It shows the dot.
-- **Given** A client has no pending change, or an application is APPROVED, **when** The row renders, **then** It shows no dot.
-- **Given** The palette is open, **when** The footer renders, **then** It shows a dot with the text 'Waiting for someone'.
-
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `Result`), `src/api/contract.ts` (`ClientSummary`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `PAGES`), `src/components/ListToolbar.tsx` (`matchesQuery`), `src/domain/address.ts` (`formatAddress`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
 
 Tests: none yet
 
-### CAP-SEARCH-B07: The system lets the user move through the results and open one with the keyboard, while focus stays in the search box.
+### CAP-SEARCH-B05: The palette groups matching pages, clients and applications and identifies each result.
 
-- **Given** The palette has results, **when** The user presses ArrowDown or ArrowUp, **then** The highlight moves one row and wraps from the last row to the first, and the other way round.
-- **Given** A row is highlighted, **when** The user presses Enter, **then** The app navigates to that row's page and the palette closes.
-- **Given** The palette is open, **when** The user presses Escape, **then** The palette closes as a dismissal.
-- **Given** The palette is open, **when** The user presses Tab, **then** Focus stays in the search box.
-- **Given** The highlight moves past the visible part of the list, **when** The active row changes, **then** The row is scrolled into view.
-- **Given** There are no results, **when** The user presses an arrow key or Enter, **then** Nothing happens.
+- **Given** Matching results exist in multiple categories, **when** The user views the palette, **then** Results appear under Go to, Clients and Applications headings in that order; empty groups are not shown..
+- **Given** A result is visible, **when** The user inspects it, **then** A page shows an icon; a client or application shows initials and its record ID..
 
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `onKeyDown`, `open`, `activeIndex`, `activeResult`), `src/router.tsx` (`navigate`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `PAGES`, `loadRecords`, `Result`), `src/components/Avatar.tsx` (`Avatar`, `initials`), `src/components/Icon.tsx` (`Icon`)
 
 Tests: none yet
 
-### CAP-SEARCH-B08: The system highlights a row when the mouse moves over it and opens it on click. Clicks inside the palette do not take focus from the search box, and a click on the backdrop closes the palette.
+### CAP-SEARCH-B06: The palette marks records awaiting action with a dot and explains the marker in its footer.
 
-- **Given** The palette has results, **when** The user moves the pointer over a row, **then** That row becomes the highlighted row.
-- **Given** The list scrolls under a still pointer, **when** A mouse-move event repeats the same coordinates, **then** The highlight does not change.
-- **Given** A row, **when** The user clicks it, **then** The app navigates to its page and the palette closes.
-- **Given** The palette is open, **when** The user presses the mouse on a row or the footer, **then** Focus stays in the search box.
-- **Given** The palette is open, **when** The user presses the mouse on the dark backdrop outside the palette, **then** The palette closes as a dismissal.
+- **Given** A client has a pending address change or an application has submitted status, **when** That record appears in the palette, **then** Its result displays a waiting-for-someone dot..
+- **Given** The palette is open, **when** The user views its footer, **then** The dot is explained as Waiting for someone..
 
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `onOptionMouseMove`, `lastPointer`, `open`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `Result`), `server/api.ts` (`createApi`), `src/domain/address.ts` (`isPending`), `src/api/contract.ts` (`ClientSummary`)
 
-Tests: none yet
+Tests: `server/api.test.ts`: "holds a New Jersey to New York move until the Supervising Principal approves"; `server/api.test.ts`: "makes a same-state change effective at once and leaves nothing pending"
 
-### CAP-SEARCH-B09: The system manages focus when the palette closes. After opening a result, focus moves to the main content. After dismissing, focus returns to where it was.
+### CAP-SEARCH-B07: The user moves through palette results and opens or dismisses the palette with the keyboard while focus stays in the search input.
 
-- **Given** The palette was opened from the Search button, **when** The user dismisses it (Escape, backdrop, or the shortcut), **then** Focus returns to the Search button.
-- **Given** The palette was opened with the keyboard shortcut while another control had focus, **when** The user dismisses it, **then** Focus returns to that control if it is still on the page, else to the Search button.
-- **Given** The user opens a result, **when** The palette closes, **then** Focus moves to the main content area and is not sent back to the earlier control.
+- **Given** The palette has results, **when** The user presses Up or Down, **then** The highlighted result moves and wraps at either end; it is scrolled into view..
+- **Given** A result is highlighted, **when** The user presses Enter, **then** The system navigates to that result and closes the palette..
+- **Given** The palette is open, **when** The user presses Escape or Tab, **then** Escape dismisses the palette; Tab leaves focus in the search input..
+- **Given** The palette is open, **when** The user changes the query, **then** The first matching result becomes highlighted..
 
-Code: `src/components/Shell.tsx` (`Shell`, `openSearch`, `closeSearch`, `returnFocusTo`, `mainRef`), `src/components/SearchPalette.tsx` (`SearchPalette`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `onKeyDown`, `open`, `activeIndex`), `src/router.tsx` (`navigate`)
 
 Tests: none yet
 
-### CAP-SEARCH-B10: The system handles a failed load by keeping the page shortcuts usable and telling the user that clients and applications could not be loaded.
+### CAP-SEARCH-B08: The user selects palette results with the mouse or dismisses the palette from its backdrop.
 
-- **Given** Loading the clients or applications fails, **when** The palette still has page results for the query, **then** An alert bar says 'Could not load clients and applications. Showing pages only.' and the pages stay selectable.
-- **Given** The load fails, **when** No result matches the query, **then** The empty area shows 'Could not load clients and applications.' in an error style.
-- **Given** The failure has an error message, **when** The palette shows the empty-state error, **then** The text is the generic 'Could not load clients and applications.'. The API error message is stored but only shown through this generic text.
+- **Given** The palette displays results, **when** The user moves the pointer over a result, **then** That result becomes highlighted..
+- **Given** A result is visible, **when** The user clicks it, **then** The system navigates to the result and closes the palette..
+- **Given** The palette is open, **when** The user clicks inside the palette or on its backdrop, **then** A click inside does not move focus away from the search input; a click on the backdrop dismisses the palette..
 
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`), `src/api/client.ts` (`ApiError`, `request`)
-
-Tests: none yet
-
-### CAP-SEARCH-B11: The system exposes the palette to assistive technology as a modal dialog named 'Search' with a combobox input and a listbox of options.
-
-- **Given** The palette is open, **when** A screen reader reads it, **then** It is a modal dialog labelled 'Search'. The input is a combobox labelled 'Search clients and applications', and it points to the results listbox.
-- **Given** A row is highlighted, **when** The highlight changes, **then** The input's active descendant is that option, the option is marked selected, and the group headings label their groups.
-- **Given** Results change or the empty message changes, **when** The content updates, **then** The empty message is announced through a polite live region.
-
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `onOptionMouseMove`, `open`), `src/router.tsx` (`navigate`)
 
 Tests: none yet
 
-### CAP-SEARCH-B12: The system shows a toolbar above the Clients and Account opening lists with a text filter and clear button, an All / waiting switch with a count, and a result count.
+### CAP-SEARCH-B09: The system restores focus after dismissal and moves it to main content after opening a result.
 
-- **Given** The Clients or Account opening list has rows, **when** The page renders, **then** The toolbar shows a search box ('Filter clients' or 'Filter applications'), an 'All' button, a waiting button ('To approve' or 'In review') and a count.
-- **Given** The user has typed in the filter, **when** The user clicks 'Clear search', **then** The query is emptied and focus returns to the search box.
-- **Given** Some items are waiting, **when** The waiting button renders, **then** It shows the number of waiting items. With zero waiting it shows no number.
-- **Given** A filter hides some rows, **when** The count renders, **then** It reads '<shown> of <total> clients' or 'applications'. With no filter it reads '<n> client(s)' or '<n> application(s)'.
-- **Given** A list has no rows, **when** The page renders, **then** The toolbar is not shown. An empty state is shown instead.
+- **Given** The user opens the palette from a focused element that remains connected, **when** The user dismisses it without navigating, **then** Focus returns to that element..
+- **Given** The palette is open, **when** The user opens a result, **then** Focus moves to the main content..
+- **Given** The element that opened the palette is no longer connected, **when** The user dismisses the palette, **then** Focus moves to the Search button..
 
-Code: `src/components/ListToolbar.tsx` (`ListToolbar`, `matchesQuery`), `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`)
+Code: `src/components/Shell.tsx` (`Shell`, `openSearch`, `closeSearch`, `returnFocusTo`, `mainRef`), `src/components/SearchPalette.tsx` (`SearchPalette`, `open`)
 
 Tests: none yet
 
-### CAP-SEARCH-B13: The system filters the Clients and Account opening tables in the browser, on rows already loaded, and shows a no-match state with a 'Show all' button.
+### CAP-SEARCH-B10: The palette reports a record-loading failure while keeping matching page shortcuts usable.
 
-- **Given** The Clients page is loaded, **when** The user types a word, **then** Rows stay only if every word is in the name, client ID, account number, email or formatted address.
-- **Given** The Account opening page is loaded, **when** The user types a word, **then** Rows stay only if every word is in the first name, last name, application ID, email or account type label.
-- **Given** The waiting switch is on, **when** The list renders, **then** Only clients with a pending address change, or applications with status SUBMITTED, are shown.
-- **Given** No row matches, **when** The table would be empty, **then** An empty state says 'No clients match' or 'No applications match', or 'Nothing to approve' or 'Nothing in review' when only the switch is on. A 'Show all clients' or 'Show all applications' button clears the query and the switch and focuses the search box.
+- **Given** Either the client list or application list request fails, **when** The palette displays matching page shortcuts, **then** The shortcuts remain usable and the palette says clients and applications could not be loaded..
+- **Given** Record loading fails and no page shortcut matches the query, **when** The user views the results area, **then** The palette displays a record-loading error instead of a no-match message..
 
-Code: `src/pages/ClientsPage.tsx` (`ClientsPage`, `shown`, `filtered`, `searchRef`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`, `shown`, `filtered`, `searchRef`), `src/components/ListToolbar.tsx` (`matchesQuery`, `ListToolbar`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `PAGES`), `src/api/client.ts` (`api`, `request`, `ApiError`)
+
+Tests: none yet
+
+### CAP-SEARCH-B11: The palette exposes a modal search dialog, combobox and result options to assistive technology.
+
+- **Given** The palette opens, **when** A user inspects its accessibility semantics, **then** It is a modal dialog named Search with an automatically focused combobox named Search clients and applications..
+- **Given** The palette has results, **when** The highlighted result changes, **then** The combobox identifies the active option in the Results listbox and the option exposes its selected state..
+
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `activeIndex`, `activeResult`)
+
+Tests: none yet
+
+### CAP-SEARCH-B12: Nonempty client and application lists provide a search box, waiting filter and result count.
+
+- **Given** The client or application list has loaded at least one record, **when** The user views its toolbar, **then** It shows a text filter, All and waiting choices, and a count of displayed records; the waiting choice shows its count when greater than zero..
+- **Given** The list filter contains text, **when** The user selects Clear search, **then** The text is cleared and focus returns to the search box..
+- **Given** The user has narrowed a list, **when** The toolbar count is displayed, **then** It reports the number shown out of the total; otherwise it reports the total..
+
+Code: `src/components/ListToolbar.tsx` (`ListToolbar`), `src/pages/ClientsPage.tsx` (`ClientsPage`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`)
+
+Tests: none yet
+
+### CAP-SEARCH-B13: The client and application lists filter already loaded rows and offer a way to reset an empty result.
+
+- **Given** The client list is loaded, **when** The user enters filter words or selects To approve, **then** The displayed rows match all query words against name, client ID, account number, email and formatted effective address, and the waiting filter restricts rows to clients with a pending change..
+- **Given** The application list is loaded, **when** The user enters filter words or selects In review, **then** The displayed rows match all query words against applicant name, application ID, email and account type, and the waiting filter restricts rows to submitted applications..
+- **Given** A nonempty list has no rows matching its active filters, **when** The user selects Show all clients or Show all applications, **then** The query and waiting filter are cleared and focus returns to the list search box..
+- **Given** A list filter is in use, **when** The user changes the query or waiting choice, **then** The system filters the rows already loaded in the browser rather than requesting a new list..
+
+Code: `src/pages/ClientsPage.tsx` (`ClientsPage`, `loadClients`), `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`, `loadApplications`), `src/components/ListToolbar.tsx` (`matchesQuery`, `ListToolbar`), `src/domain/address.ts` (`formatAddress`), `src/domain/accountOpening.ts` (`ACCOUNT_TYPE_LABELS`)
 
 Tests: none yet
 
 ## Business rules
 
-- Every typed word must be found (case-insensitive substring) in the joined title, subtitle and search text. Empty words are ignored, so an empty query matches everything.
-- Page shortcuts are listed first, then clients, then applications, in the order the API returns them. The applications API returns newest first.
-- A client needs a person when it has a pending address change. An application needs a person when its status is SUBMITTED.
-- Client search text is ID, account number, email and formatted address. Application search text is ID, applicant email, account type label and account number (if any).
-- The palette searches all roles' data the same way. The role selected in the top bar does not change the results.
-- The Clients and Account opening list filters only narrow rows that are already loaded and do not call the server again.
-- The palette loads fresh records on every open and holds them only while it is open.
+- Matching is case-insensitive: every whitespace-separated query word must be a substring of the combined searchable values, in any order.
+- Palette search includes page shortcuts plus the clients and applications returned by both list requests. The two record lists are loaded together.
+- A client is marked as waiting when its list entry has a pending address-change status; an application is marked as waiting when its status is SUBMITTED.
+- The client list's To approve filter and the application list's In review filter combine with their text filters.
+- The application list's text filter does not search account numbers, although the global palette does.
+- Page shortcuts are offered regardless of the selected role; access to the destination is determined by that page.
 
 ## Workflows
 
-### Find and open a record with the palette
+### Find and open a page or record
 
-1. The user clicks Search in the top bar or presses Cmd/Ctrl+K.
-2. The palette opens with focus in the search box and starts loading clients and applications.
-3. The page shortcuts show at once. Clients and applications appear when the load finishes.
-4. The user types words to narrow the list.
-5. The user moves with the arrow keys or the mouse, then presses Enter or clicks a row.
-6. The app navigates to the page or record, the palette closes and focus moves to the main content.
+1. Select Search or press Cmd/Ctrl+K.
+2. Type search words and inspect the grouped results.
+3. Use the pointer or arrow keys to select a result, then click it or press Enter.
+4. The palette closes and the selected destination opens.
 
-### Dismiss the palette
+### Filter a list
 
-1. The user presses Escape, clicks the backdrop, or presses Cmd/Ctrl+K again.
-2. The palette closes.
-3. Focus returns to the control that was focused before, or to the Search button.
-
-### Filter a list with the toolbar
-
-1. The user opens Clients or Account opening.
-2. The user types in the filter box and/or selects the waiting switch.
-3. The table shows only matching rows and the count updates.
-4. The user clears the search or selects 'All' to see every row again.
+1. Open Clients or Account opening.
+2. Enter search words and optionally select To approve or In review.
+3. Open a matching record, or clear the search and waiting filter to show all rows.
 
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
-| GET | `/api/clients` | Called by the palette on open to load all clients, with pendingChangeStatus when an address change is waiting. |
-| GET | `/api/applications` | Called by the palette on open to load all applications, newest first. |
+| GET | `/api/clients` | Returns clients, including pendingChangeStatus where an address change is waiting. |
+| GET | `/api/applications` | Returns applications in newest-first order. |
 
 ## Security
 
-- Search has no login. The acting role is picked in the top bar and does not affect which records the palette lists.
-- The palette uses only read-only GET endpoints, so it cannot change data.
-- Search covers client and applicant emails and account numbers, and these are available to every role.
-- The 'New account application' shortcut is shown to every role. Non-Advisor roles get a locked page there, and the server enforces the Advisor role on submit.
+- The client and application list endpoints do not check an actor or role; the global palette requests both lists for any selected role.
+- The app uses a selectable demo role rather than login. The palette does not restrict the New account application shortcut by role.
 
 ## Known issues
 
-- No test covers the search palette, the Cmd/Ctrl+K shortcut, matchesQuery or the list toolbar. The existing tests in src/App.test.tsx and server/api.test.ts do not exercise search.
-- The palette placeholder says 'Search by name, ID or city', but application search text has no address, so a city finds clients and not applications.
-- Both lists load in one Promise.all, so if either call fails neither clients nor applications are searchable. Only the page shortcuts remain.
-- The palette loads every client and application with no limit or paging.
-- An approved application and its resulting client both appear in the palette as separate rows, so the same person can show twice.
-- The palette's failure text is always the generic message. The specific error from the API is not shown.
+- No supplied test directly covers the palette, its keyboard and focus behavior, or the list filtering controls.
+- If either list request fails, the palette discards both record results and shows only matching page shortcuts.
+- The palette loads both complete lists on every opening; there is no server-side search or pagination in these endpoints.
 
 ## Sources
 
+- `server/api.ts`
+- `server/apiPlugin.ts`
+- `server/store.ts`
 - `src/api/client.ts`
 - `src/api/contract.ts`
 - `src/components/Avatar.tsx`
+- `src/components/Icon.tsx`
 - `src/components/ListToolbar.tsx`
 - `src/components/SearchPalette.tsx`
 - `src/components/Shell.tsx`
