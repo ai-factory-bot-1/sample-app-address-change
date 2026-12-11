@@ -38,6 +38,7 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
@@ -171,6 +172,32 @@ export function approveAddressChange(
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
   }
+  if (change.status === 'PENDING_PRINCIPAL_APPROVAL') {
+    return {
+      client,
+      change: {
+        ...change,
+        status: 'PENDING_TAX_APPROVAL',
+        history: [
+          ...change.history,
+          {
+            at: now,
+            actor: actor.name,
+            role: actor.role,
+            action: 'Approved',
+            detail: 'Supervising Principal approved the change. Tax Operations approval required.',
+          },
+        ],
+      },
+    };
+  }
+  const first = change.history.find((e) => e.action === 'Approved');
+  if (first && first.actor === actor.name) {
+    throw new DomainError(
+      'FORBIDDEN',
+      'A different person has to approve this stage. You gave the Supervising Principal approval.',
+    );
+  }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
     change: {
@@ -183,14 +210,15 @@ export function approveAddressChange(
           actor: actor.name,
           role: actor.role,
           action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
+          detail: 'Tax Operations approved the change.',
         },
         {
           at: now,
           actor: 'System',
           role: 'SYSTEM',
           action: 'Address effective',
-          detail: 'The new address is effective.',
+          detail:
+            'The new address is effective. The usual change-of-address notice goes to the previous address within 30 days.',
         },
       ],
     },
