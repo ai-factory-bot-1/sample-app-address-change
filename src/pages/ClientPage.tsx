@@ -4,7 +4,7 @@ import type { ClientView } from '../api/contract.ts';
 import { useResource } from '../api/useResource.ts';
 import { AddressFields, EMPTY_ADDRESS } from '../components/AddressFields.tsx';
 import { Avatar } from '../components/Avatar.tsx';
-import { useFocusFirstError } from '../components/Field.tsx';
+import { describedBy, Field, useFocusFirstError } from '../components/Field.tsx';
 import { History } from '../components/History.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Notice } from '../components/Notice.tsx';
@@ -15,6 +15,7 @@ import { useToast } from '../components/Toast.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import {
   approverRole,
+  canRefuseAddressChange,
   canApproveAddressChange,
   changesState,
   formatAddress,
@@ -309,15 +310,21 @@ function AddressChangeCard({
   const toast = useToast();
 
   const [reason, setReason] = useState('');
+  const [reasonError, setReasonError] = useState<string>();
   const refuse = async () => {
     setBusy(true);
     setError(undefined);
+    setReasonError(undefined);
     try {
       const view = await api.refuseAddressChange(change.id, actor, reason);
       toast(`Change ${change.id} refused`);
       onChanged(view, 'Refused. The current address stays in effect.');
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not refuse the change.');
+      if (cause instanceof ApiError && cause.fields.reason) {
+        setReasonError(cause.fields.reason);
+      } else {
+        setError(cause instanceof Error ? cause.message : 'Could not refuse the change.');
+      }
     } finally {
       setBusy(false);
     }
@@ -401,7 +408,7 @@ function AddressChangeCard({
               <div>
                 <p className="approval-title">Approve this change?</p>
                 <p className="body-sm">
-                  {change.status === 'PENDING_TAX_APPROVAL'
+                  {approverRole(change) === 'TAX_OPERATIONS'
                     ? 'The new address takes effect as soon as you approve.'
                     : 'The change then waits for Tax Operations approval.'}
                 </p>
@@ -415,14 +422,14 @@ function AddressChangeCard({
               >
                 Approve address change
               </button>
-              {change.status === 'PENDING_TAX_APPROVAL' && actor.role === 'TAX_OPERATIONS' && (
-                <div className="field">
-                  <label htmlFor={`refuse-${change.id}`}>Reason for refusal</label>
+              {canRefuseAddressChange(change, actor) && (
+                <Field id={`refuse-${change.id}`} label="Reason for refusal" error={reasonError}>
                   <textarea
                     id={`refuse-${change.id}`}
                     value={reason}
                     onChange={(event) => setReason(event.target.value)}
                     rows={2}
+                    {...describedBy(`refuse-${change.id}`, reasonError)}
                   />
                   <button
                     className="btn"
@@ -433,7 +440,7 @@ function AddressChangeCard({
                   >
                     Refuse address change
                   </button>
-                </div>
+                </Field>
               )}
               {error && <Notice tone="error">{error}</Notice>}
             </div>

@@ -83,6 +83,7 @@ async function loadRecords(): Promise<Result[]> {
 export function SearchPalette({ onClose }: { onClose: (reason?: 'dismiss' | 'navigate') => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
+  const [onlyWaiting, setOnlyWaiting] = useState(false);
   const [records, setRecords] = useState<Result[]>();
   const [loadError, setLoadError] = useState<string>();
   const lastPointer = useRef<{ x: number; y: number } | null>(null);
@@ -109,8 +110,10 @@ export function SearchPalette({ onClose }: { onClose: (reason?: 'dismiss' | 'nav
     };
   }, []);
 
-  const results = [...PAGES, ...(records ?? [])].filter((result) =>
-    matchesQuery(query, [result.title, result.sub, ...result.text]),
+  const results = [...PAGES, ...(records ?? [])].filter(
+    (result) =>
+      (!onlyWaiting || result.needsPerson) &&
+      matchesQuery(query, [result.title, result.sub, ...result.text]),
   );
   const activeIndex = results.length > 0 ? Math.min(active, results.length - 1) : -1;
   const activeResult = activeIndex >= 0 ? results[activeIndex] : undefined;
@@ -207,6 +210,17 @@ export function SearchPalette({ onClose }: { onClose: (reason?: 'dismiss' | 'nav
               setActive(0);
             }}
           />
+          <button
+            type="button"
+            className="btn btn-secondary"
+            aria-pressed={onlyWaiting}
+            onClick={() => {
+              setOnlyWaiting((on) => !on);
+              setActive(0);
+            }}
+          >
+            Waiting for someone
+          </button>
           <kbd className="kbd">esc</kbd>
         </div>
         {loadError && results.length > 0 && (

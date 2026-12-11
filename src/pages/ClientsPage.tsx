@@ -10,9 +10,9 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
-import { Link } from '../router.tsx';
+import { approverRole, canApproveAddressChange, formatAddress } from '../domain/address.ts';
 import { ROLE_LABELS } from '../domain/roles.ts';
+import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
 const loadClients = () => api.listClients();
@@ -24,17 +24,13 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const waitingChange = clients.find((c) => c.pendingChangeStatus);
-  const nextRole =
-    waitingChange?.pendingChangeStatus === 'PENDING_TAX_APPROVAL'
-      ? 'TAX_OPERATIONS'
-      : 'SUPERVISING_PRINCIPAL';
-  const approver = clients.some(
-    (c) =>
-      c.pendingChangeStatus ===
-        (actor.role === 'TAX_OPERATIONS' ? 'PENDING_TAX_APPROVAL' : 'PENDING_PRINCIPAL_APPROVAL') &&
-      (actor.role === 'TAX_OPERATIONS' || actor.role === 'SUPERVISING_PRINCIPAL'),
+  const waiting = clients.flatMap((c) =>
+    c.pendingChangeStatus ? [{ status: c.pendingChangeStatus }] : [],
   );
+  const approver = waiting.some((c) => canApproveAddressChange(c, actor));
+  const nextRoles = [...new Set(waiting.map((c) => approverRole(c)))]
+    .flatMap((role) => (role ? [ROLE_LABELS[role]] : []))
+    .join(' and ');
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -86,7 +82,7 @@ export function ClientsPage() {
                     ? 'Nothing is waiting'
                     : approver
                       ? 'Waiting for you'
-                      : `With ${ROLE_LABELS[nextRole]}`,
+                      : `With ${nextRoles}`,
                 needsPerson: true,
               },
               {
