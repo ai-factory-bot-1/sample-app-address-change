@@ -20,6 +20,12 @@ beforeEach(() => {
 });
 
 describe('client address change', () => {
+  it('shows the Submit address change button in red', async () => {
+    openApp('/clients/C-1001');
+    const button = await screen.findByRole('button', { name: 'Submit address change' });
+    expect(button).toHaveClass('btn-danger');
+  });
+
   it('sends a move to another state for approval, then applies it once approved', async () => {
     openApp('/clients/C-1001');
     const user = userEvent.setup();

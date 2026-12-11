@@ -234,7 +234,12 @@ function AddressChangeForm({
           <span>{route}</span>
         </p>
         <div className="form-actions">
-          <button className="btn btn-primary" type="submit" disabled={busy} aria-busy={busy}>
+          <button
+            className="btn btn-primary btn-danger"
+            type="submit"
+            disabled={busy}
+            aria-busy={busy}
+          >
             Submit address change
           </button>
         </div>

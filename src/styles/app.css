@@ -1538,6 +1538,12 @@ button {
 .btn-primary:focus-visible {
   box-shadow: var(--focus-ring);
 }
+.btn-primary.btn-danger,
+.btn-primary.btn-danger:hover:not(:disabled),
+.btn-primary.btn-danger:disabled {
+  background: #dc2626;
+  color: #fff;
+}
 /* While a request is in flight the button shows a small spinner before its label */
 .btn[aria-busy='true']::before {
   content: '';
