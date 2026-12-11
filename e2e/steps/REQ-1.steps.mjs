@@ -572,11 +572,10 @@ export default [
   {
     patterns: ['a message is shown'],
     run: async (ctx) => {
-      const alert = card(ctx).getByRole('alert');
-      ctx.assert(
-        (await alert.count()) > 0 && (await alert.first().innerText()).trim().length > 0,
-        'No message is shown',
-      );
+      const box = card(ctx).getByLabel('Reason for refusal', { exact: true });
+      const id = (await box.getAttribute('aria-describedby')) || '';
+      const text = id ? (await ctx.page.locator(`[id="${id}"]`).innerText()).trim() : '';
+      ctx.assert(text.length > 0, 'No message is shown');
     },
   },
   {
