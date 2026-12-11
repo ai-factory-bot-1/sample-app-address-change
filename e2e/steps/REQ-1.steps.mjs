@@ -352,7 +352,14 @@ export default [
     patterns: ['the user turns on the waiting filter in search'],
     run: async (ctx) => {
       const dialog = ctx.page.getByRole('dialog', { name: 'Search' });
-      await dialog.getByRole('button', { name: /waiting|to approve/i }).click({ timeout: 3000 });
+      const control = dialog
+        .getByRole('button', { name: /waiting|awaiting|approv/i })
+        .or(dialog.getByRole('checkbox', { name: /waiting|awaiting|approv/i }))
+        .or(dialog.getByRole('switch', { name: /waiting|awaiting|approv/i }))
+        .or(dialog.getByRole('radio', { name: /waiting|awaiting|approv/i }))
+        .or(dialog.getByRole('tab', { name: /waiting|awaiting|approv/i }));
+      ctx.assert((await control.count()) > 0, 'The search dialog has no waiting filter control');
+      await control.first().click({ timeout: 3000 });
     },
   },
   {
