@@ -21,7 +21,7 @@ import {
   isPending,
 } from '../domain/address.ts';
 import { ROLE_LABELS } from '../domain/roles.ts';
-import type { Address, AddressChange, FieldErrors } from '../domain/types.ts';
+import type { Address, AddressChange, FieldErrors, Role } from '../domain/types.ts';
 import { formatDate, formatDateTime } from '../format.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -201,9 +201,9 @@ function AddressChangeForm({
 
   // Tells the advisor what will happen before they submit. The rule itself is in domain/address.ts.
   const route = !address.state
-    ? 'A move to another state needs Supervising Principal approval.'
+    ? 'A move to another state needs Supervising Principal approval, then Tax Operations approval.'
     : changesState(current, address)
-      ? `Moves from ${current.state} to ${address.state}. This change waits for approval before it takes effect.`
+      ? `Moves from ${current.state} to ${address.state}. This change needs Supervising Principal approval, then Tax Operations approval, before it takes effect.`
       : `Stays in ${current.state}. This change takes effect as soon as you submit.`;
 
   return (
@@ -255,7 +255,8 @@ function approverLabel(change: AddressChange): string {
  */
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
-  const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
+  const approvals = change.history.filter((event) => event.action === 'Approved');
+  const refused = change.status === 'REFUSED';
   const last = change.history[change.history.length - 1];
   const steps: Step[] = [
     { label: 'Requested', caption: formatDateTime(change.requestedAt), state: 'done' },
@@ -263,10 +264,35 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   if (change.changesState) {
     steps.push({
       label: 'Principal approval',
-      caption: waiting ? (canApprove ? 'Needs you' : 'Waiting for approval') : approval?.actor,
-      state: waiting ? 'current' : 'done',
+      caption:
+        change.status === 'PENDING_PRINCIPAL_APPROVAL'
+          ? canApprove
+            ? 'Needs you'
+            : 'Waiting for approval'
+          : approvals[0]?.actor,
+      state: change.status === 'PENDING_PRINCIPAL_APPROVAL' ? 'current' : 'done',
+    });
+    steps.push({
+      label: 'Tax Operations approval',
+      caption:
+        change.status === 'PENDING_TAX_APPROVAL'
+          ? canApprove
+            ? 'Needs you'
+            : 'Waiting for Tax Operations'
+          : change.status === 'PENDING_PRINCIPAL_APPROVAL'
+            ? 'After principal approval'
+            : refused
+              ? 'Refused'
+              : approvals[1]?.actor,
+      state:
+        change.status === 'PENDING_TAX_APPROVAL'
+          ? 'current'
+          : change.status === 'PENDING_PRINCIPAL_APPROVAL' || refused
+            ? 'upcoming'
+            : 'done',
     });
   }
+  if (refused) return steps;
   steps.push({
     label: 'In effect',
     caption: waiting
@@ -289,9 +315,26 @@ function AddressChangeCard({
   const { actor } = useSession();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [reason, setReason] = useState('');
+  const [refuseError, setRefuseError] = useState<string>();
   const waiting = isPending(change);
+  const canRefuse = change.status === 'PENDING_TAX_APPROVAL' && actor.role === 'TAX_OPERATIONS';
   const canApprove = canApproveAddressChange(change, actor);
   const toast = useToast();
+
+  const refuse = async () => {
+    setBusy(true);
+    setRefuseError(undefined);
+    try {
+      const view = await api.refuseAddressChange(change.id, actor, reason);
+      toast(`Change ${change.id} refused`);
+      onChanged(view, 'Refused. The current address stays in effect.');
+    } catch (cause) {
+      setRefuseError(cause instanceof Error ? cause.message : 'Could not refuse the change.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const approve = async () => {
     setBusy(true);
@@ -370,7 +413,11 @@ function AddressChangeCard({
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="body-sm">
+                  {change.status === 'PENDING_TAX_APPROVAL'
+                    ? 'The new address takes effect as soon as you approve.'
+                    : 'The change then waits for Tax Operations.'}
+                </p>
               </div>
               <button
                 className="btn btn-primary"
@@ -382,12 +429,45 @@ function AddressChangeCard({
                 Approve address change
               </button>
               {error && <Notice tone="error">{error}</Notice>}
+              {canRefuse && (
+                <div>
+                  <label htmlFor={`refuse-${change.id}`}>Reason for refusing</label>
+                  <input
+                    id={`refuse-${change.id}`}
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                  />
+                  <button
+                    className="btn"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void refuse()}
+                  >
+                    Refuse address change
+                  </button>
+                  {refuseError && <Notice tone="error">{refuseError}</Notice>}
+                </div>
+              )}
             </div>
           ) : (
             <Locked>
               Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
             </Locked>
           )}
+        </div>
+      )}
+
+      {change.status === 'REFUSED' && (
+        <div className="card-section">
+          <Notice tone="error">
+            Refused
+            {(() => {
+              const e = change.history.filter((h) => h.action === 'Refused').at(-1);
+              return e
+                ? `: ${e.detail} (${e.actor}, ${ROLE_LABELS[e.role as Role]}, ${formatDateTime(e.at)})`
+                : '';
+            })()}
+          </Notice>
         </div>
       )}
 
