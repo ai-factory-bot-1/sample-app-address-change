@@ -110,3 +110,56 @@ body {
   background: var(--canvas);
   font-variant-numeric: tabular-nums;
 }
+
+/* Dark theme: the same token names, remapped for a dark background. */
+:root {
+  color-scheme: dark;
+  --ink-900: #fafafa;
+  --ink-800: #e4e4e7;
+  --ink-700: #d4d4d8;
+  --ink-600: #b4b4bc;
+  --ink-500: #a1a1aa;
+  --ink-400: #71717a;
+  --ink-300: #52525b;
+  --ink-200: #3f3f46;
+
+  --surface-sunken: #1f1f23;
+  --canvas: #0c0c0e;
+  --surface: #17171a;
+  --scrim: rgba(0, 0, 0, 0.65);
+
+  --flag-900: #fdebe0;
+  --flag-800: #fdd5bc;
+  --flag-700: #fba46b;
+  --flag-500: #f47321;
+  --flag-300: #a14c16;
+  --flag-100: #3a1d0b;
+  --flag-050: #25150b;
+
+  --stop-700: #fda4af;
+  --stop-500: #fb7185;
+  --stop-100: #4c0f1d;
+  --stop-050: #2f0b14;
+
+  --draft-700: #c4b5fd;
+  --draft-500: #a78bfa;
+  --draft-400: #8b5cf6;
+  --draft-100: #2e1f5a;
+  --draft-050: #1e1538;
+
+  --ok-700: #6ee7b7;
+  --ok-500: #34d399;
+  --ok-100: #0b3a2b;
+  --ok-050: #082a20;
+
+  --info-700: #93c5fd;
+  --info-500: #60a5fa;
+  --info-100: #14305c;
+  --info-050: #0f2140;
+
+  --ring: 0 0 0 1px #3f3f46;
+  --e-1: 0 0 0 1px #3f3f46, 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+  --e-2: 0 0 0 1px #3f3f46, 0 4px 6px -1px rgba(0, 0, 0, 0.5);
+  --e-3: 0 0 0 1px #3f3f46, 0 10px 15px -3px rgba(0, 0, 0, 0.6);
+  --focus-ring: 0 0 0 2px #0c0c0e, 0 0 0 4px #fafafa;
+}
