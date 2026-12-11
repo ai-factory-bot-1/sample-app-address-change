@@ -160,14 +160,14 @@ behaviors:
           name: rejects an under-age applicant
     provenance: inferred
   - id: CAP-ACCOUNT-B04
-    description: Only the Advisor role can submit an application. The API checks the role before it validates the body, and the form shows a locked page to other roles.
+    description: Only an Advisor can submit an application. The API checks the role before validating the application, and the form is locked for other roles.
     criteria:
-      - given: The user is acting as Supervising Principal or Operations
+      - given: The user is acting as Supervising Principal, Operations or Tax Operations
         when: They open /applications/new
-        then: The page shows 'Only an Advisor can start an application' with a 'Back to account opening' link, and no form.
-      - given: A POST to /api/applications has an actor whose role is not ADVISOR
+        then: The page shows 'Only an Advisor can start an application' and a 'Back to account opening' link, without the form.
+      - given: A POST to /api/applications has an actor whose known role is not ADVISOR
         when: The server handles it
-        then: It returns 403 FORBIDDEN with 'You need the Advisor role to submit an account application.' before it validates the body.
+        then: It returns 403 FORBIDDEN with 'You need the Advisor role to submit an account application.' before validating the application.
     evidence:
       code:
         - path: server/api.ts
@@ -483,8 +483,8 @@ behaviors:
     criteria:
       - given: The user is acting as Advisor
         when: They open /applications
-        then: A 'Start new application' link to /applications/new appears in the header, and in the empty state when there are no applications.
-      - given: The user is acting as Supervising Principal or Operations
+        then: A 'Start new application' link to /applications/new appears in the header and in the empty state when there are no applications.
+      - given: The user is acting as Supervising Principal, Operations or Tax Operations
         when: They open /applications
         then: The link is not shown.
     evidence:
@@ -536,10 +536,10 @@ Code: `src/domain/accountOpening.ts` (`MINIMUM_AGE`, `ageOn`, `validateApplicati
 
 Tests: `src/domain/accountOpening.test.ts`: "requires the applicant to be at least 18"; `src/domain/accountOpening.test.ts`: "reports an under-age applicant together with other field errors"; `src/domain/accountOpening.test.ts`: "counts age in whole years"; `server/api.test.ts`: "rejects an under-age applicant"
 
-### CAP-ACCOUNT-B04: Only the Advisor role can submit an application. The API checks the role before it validates the body, and the form shows a locked page to other roles.
+### CAP-ACCOUNT-B04: Only an Advisor can submit an application. The API checks the role before validating the application, and the form is locked for other roles.
 
-- **Given** The user is acting as Supervising Principal or Operations, **when** They open /applications/new, **then** The page shows 'Only an Advisor can start an application' with a 'Back to account opening' link, and no form..
-- **Given** A POST to /api/applications has an actor whose role is not ADVISOR, **when** The server handles it, **then** It returns 403 FORBIDDEN with 'You need the Advisor role to submit an account application.' before it validates the body..
+- **Given** The user is acting as Supervising Principal, Operations or Tax Operations, **when** They open /applications/new, **then** The page shows 'Only an Advisor can start an application' and a 'Back to account opening' link, without the form..
+- **Given** A POST to /api/applications has an actor whose known role is not ADVISOR, **when** The server handles it, **then** It returns 403 FORBIDDEN with 'You need the Advisor role to submit an account application.' before validating the application..
 
 Code: `server/api.ts` (`createApi`, `actorSchema`), `src/domain/roles.ts` (`requireRole`, `ROLE_LABELS`, `DEMO_USERS`), `src/domain/accountOpening.ts` (`submitApplication`), `src/pages/NewApplicationPage.tsx` (`NewApplicationPage`), `src/components/PageState.tsx` (`EmptyState`)
 
@@ -613,8 +613,8 @@ Tests: none yet
 
 ### CAP-ACCOUNT-B11: The Account opening page offers 'Start new application' only to the Advisor role.
 
-- **Given** The user is acting as Advisor, **when** They open /applications, **then** A 'Start new application' link to /applications/new appears in the header, and in the empty state when there are no applications..
-- **Given** The user is acting as Supervising Principal or Operations, **when** They open /applications, **then** The link is not shown..
+- **Given** The user is acting as Advisor, **when** They open /applications, **then** A 'Start new application' link to /applications/new appears in the header and in the empty state when there are no applications..
+- **Given** The user is acting as Supervising Principal, Operations or Tax Operations, **when** They open /applications, **then** The link is not shown..
 
 Code: `src/pages/ApplicationsPage.tsx` (`ApplicationsPage`)
 

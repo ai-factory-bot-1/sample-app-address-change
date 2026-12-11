@@ -3,6 +3,7 @@ id: CAP-SEARCH
 title: Global search
 description: A search palette opened from the top bar or with Cmd/Ctrl+K that jumps to a client, an application or a page. A shared word-matching helper and list toolbar also filter the Clients and Account opening lists.
 sources:
+  - server/api.ts
   - src/api/client.ts
   - src/api/contract.ts
   - src/components/Avatar.tsx
@@ -165,20 +166,20 @@ behaviors:
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B06
-    description: The system marks a record that is waiting for someone with an orange dot, and the palette footer explains it as 'Waiting for someone'.
+    description: The search palette marks records waiting for someone with an orange dot and explains the dot in its footer.
     criteria:
-      - given: A client has an address change awaiting approval (pendingChangeStatus is set)
-        when: The client row renders
-        then: It shows the dot
-      - given: An application has status SUBMITTED
-        when: The application row renders
-        then: It shows the dot
-      - given: A client has no pending change, or an application is APPROVED
-        when: The row renders
-        then: It shows no dot
+      - given: A client has an address change waiting for the principal or Tax Operations
+        when: The client result renders
+        then: It shows the dot.
+      - given: A client has a refused change and no other pending change
+        when: The client result renders
+        then: It shows no waiting dot.
+      - given: An application is SUBMITTED or APPROVED
+        when: Its result renders
+        then: It shows the dot only when SUBMITTED.
       - given: The palette is open
         when: The footer renders
-        then: It shows a dot with the text 'Waiting for someone'
+        then: It shows a dot with the text 'Waiting for someone'.
     evidence:
       code:
         - path: src/components/SearchPalette.tsx
@@ -189,6 +190,12 @@ behaviors:
         - path: src/api/contract.ts
           symbols:
             - ClientSummary
+        - path: server/api.ts
+          symbols:
+            - createApi
+        - path: src/domain/address.ts
+          symbols:
+            - isPending
       tests: []
     provenance: inferred
   - id: CAP-SEARCH-B07
@@ -456,14 +463,14 @@ Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `Result`, `PAGES`, `l
 
 Tests: none yet
 
-### CAP-SEARCH-B06: The system marks a record that is waiting for someone with an orange dot, and the palette footer explains it as 'Waiting for someone'.
+### CAP-SEARCH-B06: The search palette marks records waiting for someone with an orange dot and explains the dot in its footer.
 
-- **Given** A client has an address change awaiting approval (pendingChangeStatus is set), **when** The client row renders, **then** It shows the dot.
-- **Given** An application has status SUBMITTED, **when** The application row renders, **then** It shows the dot.
-- **Given** A client has no pending change, or an application is APPROVED, **when** The row renders, **then** It shows no dot.
-- **Given** The palette is open, **when** The footer renders, **then** It shows a dot with the text 'Waiting for someone'.
+- **Given** A client has an address change waiting for the principal or Tax Operations, **when** The client result renders, **then** It shows the dot..
+- **Given** A client has a refused change and no other pending change, **when** The client result renders, **then** It shows no waiting dot..
+- **Given** An application is SUBMITTED or APPROVED, **when** Its result renders, **then** It shows the dot only when SUBMITTED..
+- **Given** The palette is open, **when** The footer renders, **then** It shows a dot with the text 'Waiting for someone'..
 
-Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `Result`), `src/api/contract.ts` (`ClientSummary`)
+Code: `src/components/SearchPalette.tsx` (`SearchPalette`, `loadRecords`, `Result`), `src/api/contract.ts` (`ClientSummary`), `server/api.ts` (`createApi`), `src/domain/address.ts` (`isPending`)
 
 Tests: none yet
 
@@ -604,6 +611,7 @@ Tests: none yet
 
 ## Sources
 
+- `server/api.ts`
 - `src/api/client.ts`
 - `src/api/contract.ts`
 - `src/components/Avatar.tsx`
