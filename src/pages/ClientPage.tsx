@@ -4,7 +4,7 @@ import type { ClientView } from '../api/contract.ts';
 import { useResource } from '../api/useResource.ts';
 import { AddressFields, EMPTY_ADDRESS } from '../components/AddressFields.tsx';
 import { Avatar } from '../components/Avatar.tsx';
-import { useFocusFirstError } from '../components/Field.tsx';
+import { Field, useFocusFirstError } from '../components/Field.tsx';
 import { History } from '../components/History.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Notice } from '../components/Notice.tsx';
@@ -21,7 +21,7 @@ import {
   isPending,
 } from '../domain/address.ts';
 import { ROLE_LABELS } from '../domain/roles.ts';
-import type { Address, AddressChange, FieldErrors, Role } from '../domain/types.ts';
+import type { Address, AddressChange, FieldErrors } from '../domain/types.ts';
 import { formatDate, formatDateTime } from '../format.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
@@ -318,6 +318,7 @@ function AddressChangeCard({
   const [reason, setReason] = useState('');
   const [refuseError, setRefuseError] = useState<string>();
   const waiting = isPending(change);
+  const refusal = change.history.filter((h) => h.action === 'Refused').at(-1);
   const canRefuse = change.status === 'PENDING_TAX_APPROVAL' && actor.role === 'TAX_OPERATIONS';
   const canApprove = canApproveAddressChange(change, actor);
   const toast = useToast();
@@ -431,12 +432,20 @@ function AddressChangeCard({
               {error && <Notice tone="error">{error}</Notice>}
               {canRefuse && (
                 <div>
-                  <label htmlFor={`refuse-${change.id}`}>Reason for refusing</label>
-                  <input
+                  <Field
                     id={`refuse-${change.id}`}
-                    value={reason}
-                    onChange={(event) => setReason(event.target.value)}
-                  />
+                    label="Reason for refusing (required)"
+                    error={refuseError}
+                  >
+                    <input
+                      id={`refuse-${change.id}`}
+                      value={reason}
+                      required
+                      aria-invalid={refuseError ? true : undefined}
+                      aria-describedby={refuseError ? `refuse-${change.id}-error` : undefined}
+                      onChange={(event) => setReason(event.target.value)}
+                    />
+                  </Field>
                   <button
                     className="btn"
                     type="button"
@@ -445,7 +454,6 @@ function AddressChangeCard({
                   >
                     Refuse address change
                   </button>
-                  {refuseError && <Notice tone="error">{refuseError}</Notice>}
                 </div>
               )}
             </div>
@@ -461,12 +469,8 @@ function AddressChangeCard({
         <div className="card-section">
           <Notice tone="error">
             Refused
-            {(() => {
-              const e = change.history.filter((h) => h.action === 'Refused').at(-1);
-              return e
-                ? `: ${e.detail} (${e.actor}, ${ROLE_LABELS[e.role as Role]}, ${formatDateTime(e.at)})`
-                : '';
-            })()}
+            {refusal &&
+              `: ${refusal.detail} (${refusal.actor}, ${ROLE_LABELS[refusal.role as keyof typeof ROLE_LABELS]}, ${formatDateTime(refusal.at)})`}
           </Notice>
         </div>
       )}

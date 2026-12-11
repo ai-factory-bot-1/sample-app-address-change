@@ -23,16 +23,26 @@ export function ClientsPage() {
   const clients = data?.clients ?? [];
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
-  const approver = clients
-    .filter((c) => c.pendingChangeStatus)
-    .some((c) =>
+  const holders = new Set(
+    clients.flatMap((c) =>
       c.pendingChangeStatus === 'PENDING_TAX_APPROVAL'
-        ? actor.role === 'TAX_OPERATIONS'
-        : actor.role === 'SUPERVISING_PRINCIPAL',
-    );
-  const holderLabel = clients.some((c) => c.pendingChangeStatus === 'PENDING_PRINCIPAL_APPROVAL')
-    ? 'With the Supervising Principal'
-    : 'With Tax Operations';
+        ? ['TAX_OPERATIONS' as const]
+        : c.pendingChangeStatus === 'PENDING_PRINCIPAL_APPROVAL'
+          ? ['SUPERVISING_PRINCIPAL' as const]
+          : [],
+    ),
+  );
+  const others = [...holders]
+    .filter((role) => role !== actor.role)
+    .map((role) => (role === 'TAX_OPERATIONS' ? 'Tax Operations' : 'the Supervising Principal'));
+  const mine = holders.has(actor.role as 'TAX_OPERATIONS' | 'SUPERVISING_PRINCIPAL');
+  const holderLabel = [...(mine ? ['you'] : []), ...others];
+  const approvalNote =
+    pending === 0
+      ? 'Nothing is waiting'
+      : others.length === 0
+        ? 'Waiting for you'
+        : `Waiting for ${holderLabel.join(' and ')}`;
 
   // The search and the "To approve" switch only narrow the rows already loaded.
   const [query, setQuery] = useState('');
@@ -79,8 +89,7 @@ export function ClientsPage() {
               {
                 label: 'Address changes to approve',
                 value: pending,
-                note:
-                  pending === 0 ? 'Nothing is waiting' : approver ? 'Waiting for you' : holderLabel,
+                note: approvalNote,
                 needsPerson: true,
               },
               {
