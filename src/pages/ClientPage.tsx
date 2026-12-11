@@ -4,7 +4,7 @@ import type { ClientView } from '../api/contract.ts';
 import { useResource } from '../api/useResource.ts';
 import { AddressFields, EMPTY_ADDRESS } from '../components/AddressFields.tsx';
 import { Avatar } from '../components/Avatar.tsx';
-import { Field, useFocusFirstError } from '../components/Field.tsx';
+import { Field, describedBy, useFocusFirstError } from '../components/Field.tsx';
 import { History } from '../components/History.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Notice } from '../components/Notice.tsx';
@@ -16,6 +16,7 @@ import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
 import {
   approverRole,
   canApproveAddressChange,
+  canRefuseAddressChange,
   changesState,
   formatAddress,
   isPending,
@@ -319,7 +320,7 @@ function AddressChangeCard({
   const [refuseError, setRefuseError] = useState<string>();
   const waiting = isPending(change);
   const refusal = change.history.filter((h) => h.action === 'Refused').at(-1);
-  const canRefuse = change.status === 'PENDING_TAX_APPROVAL' && actor.role === 'TAX_OPERATIONS';
+  const canRefuse = canRefuseAddressChange(change, actor);
   const canApprove = canApproveAddressChange(change, actor);
   const toast = useToast();
 
@@ -347,7 +348,7 @@ function AddressChangeCard({
       onChanged(
         view,
         updated && isPending(updated)
-          ? `Approved. The change now waits for a ${approverLabel(updated)}.`
+          ? `Approved. The change now waits for ${approverLabel(updated)}.`
           : 'Approved. The new address is effective.',
       );
     } catch (cause) {
@@ -441,8 +442,7 @@ function AddressChangeCard({
                       id={`refuse-${change.id}`}
                       value={reason}
                       required
-                      aria-invalid={refuseError ? true : undefined}
-                      aria-describedby={refuseError ? `refuse-${change.id}-error` : undefined}
+                      {...describedBy(`refuse-${change.id}`, refuseError)}
                       onChange={(event) => setReason(event.target.value)}
                     />
                   </Field>
@@ -459,7 +459,7 @@ function AddressChangeCard({
             </div>
           ) : (
             <Locked>
-              Waiting for a {approverLabel(change)}. Switch role in the top bar to approve.
+              Waiting for {approverLabel(change)}. Switch role in the top bar to approve.
             </Locked>
           )}
         </div>

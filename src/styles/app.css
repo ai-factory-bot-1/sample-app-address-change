@@ -929,6 +929,13 @@ button {
 .badge-ok .dot {
   background: var(--ok-500);
 }
+.badge-stop {
+  background: var(--stop-050);
+  color: var(--stop-700);
+}
+.badge-stop .dot {
+  background: var(--stop-500);
+}
 .avatar {
   flex: none;
   display: inline-grid;

@@ -50,6 +50,36 @@ describe('address-change API', () => {
     expect(again.status).toBe(409);
   });
 
+  it('validates, authorises and applies a refusal', async () => {
+    const { handle } = createTestApi();
+    const tax = { name: 'Jordan Blake', role: 'TAX_OPERATIONS' };
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+    const url = '/api/address-changes/AC-2/refuse';
+
+    const blank = await handle('POST', url, { actor: tax, reason: ' ' });
+    expect(blank.status).toBe(400);
+    expect((blank.body as ApiErrorBody).error.fields).toHaveProperty('reason');
+
+    const wrong = await handle('POST', url, { actor: principal, reason: 'no' });
+    expect(wrong.status).toBe(403);
+
+    const before = (await handle('GET', '/api/clients/C-1001')).body as ClientView;
+    expect(before.addressChanges[0]?.status).toBe('PENDING_TAX_APPROVAL');
+
+    const ok = await handle('POST', url, { actor: tax, reason: 'Wrong state' });
+    expect(ok.status).toBe(200);
+    const view = ok.body as ClientView;
+    expect(view.addressChanges[0]?.status).toBe('REFUSED');
+    expect(view.client.effectiveAddress).toEqual(before.client.effectiveAddress);
+    const history = view.addressChanges[0]?.history ?? [];
+    expect(history.slice(0, -1)).toEqual(before.addressChanges[0]?.history);
+    expect(history.at(-1)).toMatchObject({ action: 'Refused', detail: 'Wrong state' });
+  });
+
   it('returns field errors for an invalid address and saves nothing', async () => {
     const { handle } = createTestApi();
     const result = await handle('POST', '/api/clients/C-1001/address-changes', {

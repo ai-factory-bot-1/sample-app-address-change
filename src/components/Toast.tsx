@@ -17,7 +17,7 @@ interface Toast {
   message: string;
 }
 
-const LIFETIME_MS = 4500;
+const LIFETIME_MS = 12000;
 
 const ToastContext = createContext<((message: string) => void) | undefined>(undefined);
 

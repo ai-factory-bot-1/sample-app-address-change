@@ -47,13 +47,18 @@ export function isPending(change: AddressChange): boolean {
 }
 
 /** The role that must approve this change next, or undefined when nothing is waiting. */
-export function approverRole(change: AddressChange): Role | undefined {
+export function approverRole(change: Pick<AddressChange, 'status'>): Role | undefined {
   return APPROVER_FOR_STATUS[change.status];
 }
 
 /** True when `actor` is the one who can approve this change now. */
 export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
   return approverRole(change) === actor.role;
+}
+
+/** True when `actor` can refuse this change now (Tax Operations, at its stage). */
+export function canRefuseAddressChange(change: AddressChange, actor: Actor): boolean {
+  return change.status === 'PENDING_TAX_APPROVAL' && actor.role === 'TAX_OPERATIONS';
 }
 
 /** True when two addresses are the same once case and spacing are ignored. */

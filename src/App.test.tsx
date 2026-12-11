@@ -41,7 +41,7 @@ describe('client address change', () => {
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));
 
     expect(
-      await screen.findByText(/Approved. The change now waits for a Tax Operations/),
+      await screen.findByText(/Approved. The change now waits for Tax Operations/),
     ).toBeInTheDocument();
     await actAs('Tax Operations');
     await user.click(within(card).getByRole('button', { name: 'Approve address change' }));

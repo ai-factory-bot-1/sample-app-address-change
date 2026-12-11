@@ -172,6 +172,13 @@ describe('two-stage approval', () => {
     const waiting = approveAddressChange(client, change, { actor: principal, now: 't' }).change;
     expect(() => refuseAddressChange(waiting, ' ', { actor: tax, now: 't' })).toThrow();
     expect(() => refuseAddressChange(waiting, 'no', { actor: principal, now: 't' })).toThrow();
-    expect(refuseAddressChange(waiting, 'no', { actor: tax, now: 't' }).status).toBe('REFUSED');
+    const refused = refuseAddressChange(waiting, 'no', { actor: tax, now: 't' });
+    expect(refused.status).toBe('REFUSED');
+    expect(refused.history.at(-1)).toMatchObject({
+      actor: tax.name,
+      role: 'TAX_OPERATIONS',
+      action: 'Refused',
+      detail: 'no',
+    });
   });
 });

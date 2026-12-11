@@ -10,7 +10,8 @@ import { EmptyState, ListLoading } from '../components/PageState.tsx';
 import { StatusBadge } from '../components/StatusBadge.tsx';
 import { Summary } from '../components/Summary.tsx';
 import { ACCOUNT_TYPE_LABELS } from '../domain/accountOpening.ts';
-import { formatAddress } from '../domain/address.ts';
+import { approverRole, formatAddress } from '../domain/address.ts';
+import { ROLE_LABELS } from '../domain/roles.ts';
 import { Link } from '../router.tsx';
 import { useSession } from '../session.tsx';
 
@@ -24,18 +25,12 @@ export function ClientsPage() {
   const pending = clients.filter((c) => c.pendingChangeStatus).length;
   const states = new Set(clients.map((c) => c.effectiveAddress.state)).size;
   const holders = new Set(
-    clients.flatMap((c) =>
-      c.pendingChangeStatus === 'PENDING_TAX_APPROVAL'
-        ? ['TAX_OPERATIONS' as const]
-        : c.pendingChangeStatus === 'PENDING_PRINCIPAL_APPROVAL'
-          ? ['SUPERVISING_PRINCIPAL' as const]
-          : [],
-    ),
+    clients.flatMap((c) => approverRole({ status: c.pendingChangeStatus ?? 'EFFECTIVE' }) ?? []),
   );
   const others = [...holders]
     .filter((role) => role !== actor.role)
-    .map((role) => (role === 'TAX_OPERATIONS' ? 'Tax Operations' : 'the Supervising Principal'));
-  const mine = holders.has(actor.role as 'TAX_OPERATIONS' | 'SUPERVISING_PRINCIPAL');
+    .map((role) => ROLE_LABELS[role]);
+  const mine = holders.has(actor.role);
   const holderLabel = [...(mine ? ['you'] : []), ...others];
   const approvalNote =
     pending === 0
