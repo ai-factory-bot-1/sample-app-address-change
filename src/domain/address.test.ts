@@ -3,6 +3,8 @@ import {
   addressSchema,
   approverRole,
   approveAddressChange,
+  isPending,
+  rejectAddressChange,
   canApproveAddressChange,
   changesState,
   proposeAddressChange,
@@ -102,16 +104,47 @@ describe('approveAddressChange', () => {
     expect(canApproveAddressChange(pending.change, advisor)).toBe(false);
   });
 
-  it('makes the new address effective when the Supervising Principal approves', () => {
+  const taxOps = { name: 'Taylor Brooks', role: 'TAX_OPERATIONS' as const };
+
+  it('passes the change to Tax Operations when the Supervising Principal approves', () => {
     const result = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(result.change.status).toBe('PENDING_TAX_APPROVAL');
+    expect(result.client.effectiveAddress).toEqual(client.effectiveAddress);
+    expect(result.change.flaggedDocuments.length).toBe(2);
+  });
+
+  it('makes the address effective and records the notice when Tax Operations approves', () => {
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const result = approveAddressChange(first.client, first.change, { actor: taxOps, now });
     expect(result.change.status).toBe('EFFECTIVE');
     expect(result.client.effectiveAddress).toEqual(newYork);
+    expect(result.change.clientNotice?.sentAt).toBe(now);
     expect(result.change.history.map((e) => e.action)).toEqual([
       'Address change requested',
       'Sent for approval',
       'Approved',
+      'Sent for approval',
+      'Approved',
       'Address effective',
+      'Client notified',
     ]);
+  });
+
+  it('rejects only with a reason and only by Tax Operations', () => {
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    expect(() => rejectAddressChange(first.change, { actor: principal, now, reason: 'x' })).toThrow(
+      /Tax Operations role/,
+    );
+    expect(() => rejectAddressChange(first.change, { actor: taxOps, now, reason: ' ' })).toThrow(
+      'Check the highlighted fields.',
+    );
+    expect(() => rejectAddressChange(pending.change, { actor: taxOps, now, reason: 'x' })).toThrow(
+      /not waiting/,
+    );
+    const rejected = rejectAddressChange(first.change, { actor: taxOps, now, reason: 'Bad ZIP' });
+    expect(rejected.status).toBe('REJECTED');
+    expect(rejected.flaggedDocuments).toEqual([]);
+    expect(isPending(rejected)).toBe(false);
   });
 
   it('only lets a Supervising Principal approve', () => {
@@ -121,12 +154,10 @@ describe('approveAddressChange', () => {
   });
 
   it('refuses to approve a change twice', () => {
-    const approved = approveAddressChange(pending.client, pending.change, {
-      actor: principal,
-      now,
-    });
+    const first = approveAddressChange(pending.client, pending.change, { actor: principal, now });
+    const approved = approveAddressChange(first.client, first.change, { actor: taxOps, now });
     expect(() =>
-      approveAddressChange(approved.client, approved.change, { actor: principal, now }),
+      approveAddressChange(approved.client, approved.change, { actor: taxOps, now }),
     ).toThrow(/not waiting/);
   });
 });
