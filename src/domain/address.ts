@@ -51,6 +51,11 @@ export function approverRole(change: AddressChange): Role | undefined {
   return APPROVER_FOR_STATUS[change.status];
 }
 
+/** True when the change has been approved by the Supervising Principal and waits for Tax Operations. */
+export function isAwaitingTaxReview(change: { status?: AddressChangeStatus }): boolean {
+  return change.status === 'PENDING_TAX_REVIEW';
+}
+
 /** True when `actor` is the one who can approve this change now. */
 export function canApproveAddressChange(change: AddressChange, actor: Actor): boolean {
   return approverRole(change) === actor.role && actor.name !== change.requestedBy;
@@ -157,12 +162,23 @@ export function proposeAddressChange(
   };
 }
 
-function checkDecision(client: Client, change: AddressChange, actor: Actor, verb: string) {
+function checkDecision(
+  client: Client,
+  change: AddressChange,
+  actor: Actor,
+  verb: string,
+  required?: Role,
+) {
   const approver = approverRole(change);
   // Tax decisions are refused for every other role whatever the state of the change.
-  requireRole(actor, approver ?? 'TAX_OPERATIONS', `${verb} an address change`);
-  if (!approver) {
-    throw new DomainError('CONFLICT', 'This address change is not waiting for approval.');
+  requireRole(actor, required ?? approver ?? 'TAX_OPERATIONS', `${verb} an address change`);
+  if (!approver || (required && !isAwaitingTaxReview(change))) {
+    throw new DomainError(
+      'CONFLICT',
+      required
+        ? 'This address change is not waiting for tax review.'
+        : 'This address change is not waiting for approval.',
+    );
   }
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
@@ -240,7 +256,7 @@ export function denyAddressChange(
 ): { client: Client; change: AddressChange } {
   const { actor, now } = options;
   const reason = options.reason.trim();
-  checkDecision(client, change, actor, 'deny');
+  checkDecision(client, change, actor, 'deny', 'TAX_OPERATIONS');
   if (!reason) {
     throw new DomainError('VALIDATION', 'Enter a reason for denying the change.', {
       reason: 'Enter a reason for denying the change.',
@@ -268,4 +284,9 @@ export function denyAddressChange(
 /** True when an approved move has taken effect and the change-of-address notice is outstanding. */
 export function noticeOutstanding(change: AddressChange): boolean {
   return change.changesState && change.status === 'EFFECTIVE';
+}
+
+/** The role that decides a pending change with this status, or undefined when none is pending. */
+export function approverForStatus(status: AddressChangeStatus | undefined): Role | undefined {
+  return status ? APPROVER_FOR_STATUS[status] : undefined;
 }

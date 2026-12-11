@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { DEMO_USERS } from './domain/roles.ts';
 import type { Actor, Role } from './domain/types.ts';
 
@@ -20,6 +20,14 @@ function initialRole(): Role {
 
 export function ActorProvider({ children }: { children: ReactNode }) {
   const [role, setRoleState] = useState<Role>(initialRole);
+  // Keep in step with a role stored from outside this component (another tab or script).
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const stored = initialRole();
+      setRoleState((current) => (current === stored ? current : stored));
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, []);
   const setRole = (next: Role) => {
     window.localStorage.setItem(STORAGE_KEY, next);
     setRoleState(next);

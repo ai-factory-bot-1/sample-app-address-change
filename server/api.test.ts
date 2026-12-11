@@ -46,6 +46,30 @@ describe('address-change API', () => {
     expect((taxed.body as ClientView).client.effectiveAddress).toEqual(newYork);
   });
 
+  it('lets only Tax Operations deny, and only a change waiting for tax review', async () => {
+    const { handle } = createTestApi();
+    await handle('POST', '/api/clients/C-1001/address-changes', {
+      actor: advisor,
+      proposedAddress: newYork,
+    });
+    const tax = DEMO_USERS.TAX_OPERATIONS;
+    const deny = (actor: typeof tax, reason = 'Wrong state') =>
+      handle('POST', '/api/address-changes/AC-2/deny', { actor, reason });
+
+    // Still waiting for the principal: nobody can deny yet.
+    expect((await deny(principal)).status).toBe(403);
+    expect((await deny(tax)).status).toBe(409);
+
+    await handle('POST', '/api/address-changes/AC-2/approve', { actor: principal });
+    expect((await deny(principal)).status).toBe(403);
+    expect((await deny(tax, ' ')).status).toBe(400);
+    const denied = await deny(tax);
+    expect(denied.status).toBe(200);
+    const view = denied.body as ClientView;
+    expect(view.addressChanges[0]?.status).toBe('DENIED');
+    expect(view.client.effectiveAddress.state).toBe('NJ');
+  });
+
   it('returns field errors for an invalid address and saves nothing', async () => {
     const { handle } = createTestApi();
     const result = await handle('POST', '/api/clients/C-1001/address-changes', {

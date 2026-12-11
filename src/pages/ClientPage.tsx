@@ -18,6 +18,7 @@ import {
   canApproveAddressChange,
   changesState,
   formatAddress,
+  isAwaitingTaxReview,
   isPending,
   noticeOutstanding,
 } from '../domain/address.ts';
@@ -251,18 +252,19 @@ function approverLabel(change: AddressChange): string {
 }
 
 function article(label: string): string {
-  return label === 'Tax Operations' ? label : `a ${label}`;
+  return label === ROLE_LABELS.TAX_OPERATIONS ? label : `a ${label}`;
+}
+
+/** Who performed the history event with this action, if it has happened. */
+function actorOf(change: AddressChange, action: string): string | undefined {
+  const event = change.history.find((e) => e.action === action);
+  return event ? event.actor : undefined;
 }
 
 /**
  * The steps an address change goes through. A same-state change has no approval step.
  * The step waiting for a person is `current`.
  */
-function history(change: AddressChange, action: string): string | undefined {
-  const event = change.history.find((e) => e.action === action);
-  return event ? event.actor : undefined;
-}
-
 function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
   const waiting = isPending(change);
   const approval = change.history.filter((event) => event.action === 'Approved').at(-1);
@@ -284,22 +286,20 @@ function changeSteps(change: AddressChange, canApprove: boolean): Step[] {
     });
     steps.push({
       label: 'Tax review',
-      caption:
-        change.status === 'PENDING_TAX_REVIEW'
-          ? canApprove
-            ? 'Needs you'
-            : 'Waiting for approval'
-          : change.status === 'DENIED'
-            ? `Denied by ${denial?.actor}`
-            : change.status === 'EFFECTIVE'
-              ? history(change, 'Tax review approved')
-              : undefined,
-      state:
-        change.status === 'PENDING_TAX_REVIEW'
-          ? 'current'
-          : change.status === 'PENDING_PRINCIPAL_APPROVAL'
-            ? 'upcoming'
-            : 'done',
+      caption: isAwaitingTaxReview(change)
+        ? canApprove
+          ? 'Needs you'
+          : 'Waiting for approval'
+        : change.status === 'DENIED'
+          ? `Denied by ${denial?.actor}`
+          : change.status === 'EFFECTIVE'
+            ? actorOf(change, 'Tax review approved')
+            : undefined,
+      state: isAwaitingTaxReview(change)
+        ? 'current'
+        : change.status === 'PENDING_PRINCIPAL_APPROVAL'
+          ? 'upcoming'
+          : 'done',
     });
   }
   steps.push({
@@ -330,7 +330,7 @@ function AddressChangeCard({
   const [reason, setReason] = useState('');
   const waiting = isPending(change);
   const denial = change.history.find((e) => e.action === 'Denied');
-  const taxStage = change.status === 'PENDING_TAX_REVIEW';
+  const taxStage = isAwaitingTaxReview(change);
   const canApprove = canApproveAddressChange(change, actor);
   const toast = useToast();
 
@@ -344,7 +344,7 @@ function AddressChangeCard({
       toast(
         stillWaiting
           ? `Change ${change.id} now waits for ${approverLabel(updated)}`
-          : `Change ${change.id} approved`,
+          : `Change ${change.id} approved. The new address is effective.`,
       );
       onChanged(
         view,
@@ -457,11 +457,16 @@ function AddressChangeCard({
               </label>
               <textarea
                 id={`deny-reason-${change.id}`}
+                aria-describedby={reason.trim() ? undefined : `deny-hint-${change.id}`}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 rows={2}
               />
-              {!reason.trim() && <p className="body-sm">Enter a reason to deny this change.</p>}
+              {!reason.trim() && (
+                <p className="body-sm" id={`deny-hint-${change.id}`}>
+                  Enter a reason to deny this change.
+                </p>
+              )}
               <button
                 className="btn btn-primary"
                 type="button"
@@ -485,7 +490,10 @@ function AddressChangeCard({
             <div className="approval-ask">
               <div>
                 <p className="approval-title">Approve this change?</p>
-                <p className="body-sm">The new address takes effect as soon as you approve.</p>
+                <p className="body-sm">
+                  Your approval sends the change to Tax Operations. The address stays as it is until
+                  they approve.
+                </p>
               </div>
               <button
                 className="btn btn-primary"
