@@ -169,6 +169,17 @@ export function SearchPalette({ onClose }: { onClose: (reason?: 'dismiss' | 'nav
     } else if (event.key === 'Escape') {
       event.preventDefault();
       onClose('dismiss');
+    } else if (event.key === 'Tab') {
+      const box = event.currentTarget.querySelectorAll<HTMLElement>('input, button');
+      const first = box[0];
+      const last = box[box.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     }
   };
 

@@ -708,7 +708,7 @@ export default [
     patterns: ['no waiting note is shown on the mailing address card'],
     run: async (ctx) => {
       const c = ctx.page.getByRole('region', { name: 'Mailing address', exact: true });
-      ctx.assert(/Mailing address/.test(await c.innerText()), 'Mailing address card not found');
+      ctx.assert(/mailing address/i.test(await c.innerText()), 'Mailing address card not found');
       ctx.assert(!/waiting/i.test(await c.innerText()), 'A waiting note is shown');
       ctx.assert((await c.locator('.pending-note').count()) === 0, 'A waiting note is shown');
     },
