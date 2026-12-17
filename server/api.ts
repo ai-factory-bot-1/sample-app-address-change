@@ -15,6 +15,8 @@ import {
 import {
   addressSchema,
   approveAddressChange,
+  taxApproveAddressChange,
+  taxRefuseAddressChange,
   isPending,
   proposeAddressChange,
 } from '../src/domain/address.ts';
@@ -174,6 +176,36 @@ export function createApi(store: JsonStore, clock: () => Date = () => new Date()
         return { status: 200, body: view };
       },
     },
+    ...(['tax-approve', 'tax-refuse'] as const).map((kind) => ({
+      method: 'POST',
+      pattern: new RegExp(`^/api/address-changes/([\\w-]+)/${kind}$`),
+      run: async ([changeId]: string[], raw: unknown): Promise<ApiResponse> => {
+        const actor = readActor(raw);
+        const reason = (raw as { reason?: unknown }).reason;
+        const view = await store.mutate((db) => {
+          const changeIndex = db.addressChanges.findIndex((c) => c.id === changeId);
+          const change = db.addressChanges[changeIndex];
+          if (!change) throw new DomainError('NOT_FOUND', 'Address change not found.');
+          const clientIndex = db.clients.findIndex((c) => c.id === change.clientId);
+          const client = db.clients[clientIndex];
+          if (!client) throw new DomainError('NOT_FOUND', 'Client not found.');
+          const options = { actor, now: clock().toISOString() };
+          const result =
+            kind === 'tax-approve'
+              ? taxApproveAddressChange(client, change, options)
+              : taxRefuseAddressChange(
+                  client,
+                  change,
+                  typeof reason === 'string' ? reason : '',
+                  options,
+                );
+          db.clients[clientIndex] = result.client;
+          db.addressChanges[changeIndex] = result.change;
+          return clientView(db, client.id);
+        });
+        return { status: 200, body: view };
+      },
+    })),
     {
       method: 'GET',
       pattern: /^\/api\/applications$/,

@@ -38,11 +38,12 @@ export const addressSchema = z.object({
 /** Who has to approve an address change in each waiting status. */
 const APPROVER_FOR_STATUS: Partial<Record<AddressChangeStatus, Role>> = {
   PENDING_PRINCIPAL_APPROVAL: 'SUPERVISING_PRINCIPAL',
+  PENDING_TAX_APPROVAL: 'TAX_OPERATIONS',
 };
 
 /** True while an address change still needs someone to approve it. */
 export function isPending(change: AddressChange): boolean {
-  return change.status !== 'EFFECTIVE';
+  return change.status === 'PENDING_PRINCIPAL_APPROVAL' || change.status === 'PENDING_TAX_APPROVAL';
 }
 
 /** The role that must approve this change next, or undefined when nothing is waiting. */
@@ -164,12 +165,56 @@ export function approveAddressChange(
 ): { client: Client; change: AddressChange } {
   const { actor, now } = options;
   const approver = approverRole(change);
-  if (!approver) {
+  if (change.status !== 'PENDING_PRINCIPAL_APPROVAL' || !approver) {
     throw new DomainError('CONFLICT', 'This address change is not waiting for approval.');
   }
   requireRole(actor, approver, 'approve an address change');
   if (change.clientId !== client.id) {
     throw new DomainError('CONFLICT', 'This address change belongs to another client.');
+  }
+  return {
+    client,
+    change: {
+      ...change,
+      status: 'PENDING_TAX_APPROVAL',
+      history: [
+        ...change.history,
+        {
+          at: now,
+          actor: actor.name,
+          role: actor.role,
+          action: 'Approved',
+          detail: 'Supervising Principal approved the change. Tax Operations approval required.',
+        },
+      ],
+    },
+  };
+}
+
+function checkTaxStep(client: Client, change: AddressChange, actor: Actor, action: string) {
+  requireRole(actor, 'TAX_OPERATIONS', action);
+  if (change.status !== 'PENDING_TAX_APPROVAL') {
+    throw new DomainError('CONFLICT', 'This address change is not waiting for Tax Operations.');
+  }
+  if (change.clientId !== client.id) {
+    throw new DomainError('CONFLICT', 'This address change belongs to another client.');
+  }
+}
+
+/** Tax Operations approves a change waiting for it; the new address becomes effective. */
+export function taxApproveAddressChange(
+  client: Client,
+  change: AddressChange,
+  options: { actor: Actor; now: string },
+): { client: Client; change: AddressChange } {
+  const { actor, now } = options;
+  checkTaxStep(client, change, actor, 'approve an address change for tax');
+  const principal = change.history.filter((e) => e.action === 'Approved').at(-1);
+  if (principal && principal.actor.trim().toLowerCase() === actor.name.trim().toLowerCase()) {
+    throw new DomainError(
+      'FORBIDDEN',
+      'You gave the Supervising Principal approval, so someone else must approve for tax.',
+    );
   }
   return {
     client: { ...client, effectiveAddress: change.proposedAddress },
@@ -182,8 +227,8 @@ export function approveAddressChange(
           at: now,
           actor: actor.name,
           role: actor.role,
-          action: 'Approved',
-          detail: 'Supervising Principal approved the change.',
+          action: 'Tax approved',
+          detail: 'Tax Operations approved the change.',
         },
         {
           at: now,
@@ -191,6 +236,44 @@ export function approveAddressChange(
           role: 'SYSTEM',
           action: 'Address effective',
           detail: 'The new address is effective.',
+        },
+      ],
+    },
+  };
+}
+
+export const MAX_REFUSAL_REASON = 200;
+
+/** Tax Operations refuses a change waiting for it. The client keeps the current address. */
+export function taxRefuseAddressChange(
+  client: Client,
+  change: AddressChange,
+  reason: string,
+  options: { actor: Actor; now: string },
+): { client: Client; change: AddressChange } {
+  const { actor, now } = options;
+  checkTaxStep(client, change, actor, 'refuse an address change');
+  const text = reason.trim();
+  if (!text || text.length > MAX_REFUSAL_REASON) {
+    throw new DomainError('VALIDATION', 'Check the reason.', {
+      reason: text
+        ? `Use ${MAX_REFUSAL_REASON} characters or fewer`
+        : 'Enter a reason for refusing the change',
+    });
+  }
+  return {
+    client,
+    change: {
+      ...change,
+      status: 'REFUSED',
+      history: [
+        ...change.history,
+        {
+          at: now,
+          actor: actor.name,
+          role: actor.role,
+          action: 'Refused',
+          detail: `Tax Operations refused the change. Reason: ${text}`,
         },
       ],
     },
